@@ -3,6 +3,7 @@ package application
 import (
 	"context"
 	"errors"
+	"reflect"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -13,8 +14,12 @@ import (
 	"github.com/openabstractions/abstraction-identity/listen"
 	rights "github.com/openabstractions/abstraction-rights/go"
 	rwire "github.com/openabstractions/abstraction-rights/go/abstraction/rights/api"
-	rightsclient "github.com/openabstractions/abstraction-rights/go/client"
+	"github.com/openabstractions/abstraction-rights/go/service/enforce"
 )
+
+// The protocol permits a 30-second wait. The fixture reserves one quarter
+// of that time for a local call whose callback immediately refuses.
+const permissionRefusalWaitMS = 30000
 
 // runtimeQuestion admits the runtime's own first-use question for program,
 // as a refused call does (ASK-R2).
@@ -37,7 +42,7 @@ func TestPermissionObservationWaitsForCommittedCurrentPolicy(t *testing.T) {
 	var calls atomic.Int32
 	observe := func(ctx context.Context, peer *identity.Peer, record asks.Record) (wire.PermissionObservation, error) {
 		calls.Add(1)
-		subject, err := rightsclient.SubjectFromPeer(peer)
+		subject, err := enforce.SubjectFromPeer(peer)
 		if err != nil {
 			return wire.PermissionObservation{}, err
 		}
@@ -137,7 +142,7 @@ func TestExactFirstUseRequestJoinsAndObservesTheRuntimeQuestion(t *testing.T) {
 	b, _ := book(t)
 	var other asks.Record
 	joined := func(ctx context.Context, peer *identity.Peer, q wire.PermissionIntent) (PreparedPermission, error) {
-		subject, err := rightsclient.SubjectFromPeer(peer)
+		subject, err := enforce.SubjectFromPeer(peer)
 		if err != nil {
 			return PreparedPermission{}, err
 		}
@@ -194,5 +199,85 @@ func TestExactFirstUseRequestJoinsAndObservesTheRuntimeQuestion(t *testing.T) {
 	}
 	if _, err := app.ObserveQuestionContext(ctx, id, 30001); err == nil {
 		t.Fatal("a wait beyond 30 s was sent")
+	}
+}
+
+func TestObserveQuestionKeepsExplicitHostRefusal(t *testing.T) {
+	b, _ := book(t)
+	joined := func(ctx context.Context, peer *identity.Peer, q wire.PermissionIntent) (PreparedPermission, error) {
+		subject, err := enforce.SubjectFromPeer(peer)
+		if err != nil {
+			return PreparedPermission{}, err
+		}
+		record := runtimeQuestion(t, b, subject.Account, subject.Program, q.RequestKey)
+		return PreparedPermission{Exact: true, Outcome: wire.PermissionOutcomePending, Joined: &record}, nil
+	}
+	observe := func(_ context.Context, _ *identity.Peer, record asks.Record) (wire.PermissionObservation, error) {
+		return wire.PermissionObservation{Outcome: wire.PermissionOutcomeForbidden,
+			Answer: &wire.Answer{ID: record.ID}, PolicyRevision: "private-fixture-revision"}, nil
+	}
+	_, app, _, operator, _ := liveTyped(t, b, joined, observe)
+	selection := rwire.PermissionSelection{
+		Permission: rwire.PermissionKey{Action: "abstraction.inference/complete", ResourceProfile: rights.LegacyExactResourceProfile},
+		Selector:   rwire.ResourceSelector{Kind: rwire.ResourceSelectorKindOne, Target: []byte("host:fixture")},
+	}
+	for _, state := range []string{"pending", "refuse", "allow", "expires"} {
+		t.Run(state, func(t *testing.T) {
+			asked, err := app.RequestContext(t.Context(), wire.PermissionIntent{RequestKey: "owned-" + state, Selection: &selection})
+			if err != nil || asked.Outcome != wire.PermissionOutcomePending || asked.Answer == nil {
+				t.Fatal(asked, err)
+			}
+			id := asked.Answer.ID
+			if state == "allow" || state == "refuse" {
+				if answer, err := operator.AnswerQuestionIfPendingContext(t.Context(), id, state); err != nil || answer.Outcome != wire.OperatorDecisionOutcomeAnswered {
+					t.Fatal(answer, err)
+				}
+			}
+			record, found, err := b.ApplicationRecord(id)
+			if err != nil || !found {
+				t.Fatal(record, found, err)
+			}
+			deadline := b.PendingUntil(record)
+			before, revision, err := b.ApplicationHistoryScoped()
+			if err != nil {
+				t.Fatal(err)
+			}
+			page, err := operator.ListQuestionsContext(t.Context(), "", 64)
+			if err != nil || page.Outcome != wire.OperatorPageOutcomePage {
+				t.Fatal(page, err)
+			}
+			budget := time.Duration(permissionRefusalWaitMS/4) * time.Millisecond
+			ctx, cancel := context.WithTimeout(t.Context(), budget)
+			defer cancel()
+			got, err := app.ObserveQuestionContext(ctx, id, permissionRefusalWaitMS)
+			want := wire.PendingQuestion{Observation: wire.PermissionObservation{Outcome: wire.PermissionOutcomeForbidden}}
+			if err != nil || !reflect.DeepEqual(got, want) || b.LiveQuestionWaiters(id) != 0 {
+				t.Fatal(got, err)
+			}
+			after, current, err := b.ApplicationHistoryScoped()
+			if err != nil || current != revision || !reflect.DeepEqual(after, before) || b.PendingUntil(record) != deadline {
+				t.Fatal("observation changed the Book", err)
+			}
+			pageAfter, err := operator.ListQuestionsContext(t.Context(), "", 64)
+			if err != nil || !reflect.DeepEqual(pageAfter, page) {
+				t.Fatal("observation changed the operator list", pageAfter, err)
+			}
+			switch state {
+			case "pending":
+				if answer, err := operator.AnswerQuestionIfPendingContext(t.Context(), id, "allow"); err != nil || answer.Outcome != wire.OperatorDecisionOutcomeAnswered {
+					t.Fatal(answer, err)
+				}
+			case "expires":
+				if err := b.SetKeyLifetime(record.Key, time.Nanosecond); err != nil {
+					t.Fatal(err)
+				}
+				if err := b.ExpireDue(); err != nil {
+					t.Fatal(err)
+				}
+				if expired, err := app.ObserveQuestionContext(t.Context(), id, 0); err != nil || expired.Observation.Outcome != wire.PermissionOutcomeUnknown {
+					t.Fatal(expired, err)
+				}
+			}
+		})
 	}
 }

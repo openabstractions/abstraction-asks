@@ -190,6 +190,23 @@ class Answerer(_StrEnum):
     RESPONDER = "responder"
 
 
+class OccurrenceState(_StrEnum):
+    PENDING = "pending"
+    ANSWERED = "answered"
+    ENFORCED = "enforced"
+    WITHDRAWN = "withdrawn"
+    EXPIRED = "expired"
+
+
+class OccurrenceKind(_StrEnum):
+    QUESTION = "question"
+    PERMISSION = "permission"
+    CHOICE = "choice"
+    NOTIFICATION = "notification"
+    TERMS = "terms"
+    LINK = "link"
+
+
 class ChoiceState(_StrEnum):
     PENDING = "pending"
     ANSWERED = "answered"
@@ -322,6 +339,7 @@ class ServiceErrorCode(_StrEnum):
     UNKNOWN_SERVICE = "unknown_service"
     UNKNOWN_METHOD = "unknown_method"
     WRONG_MODE = "wrong_mode"
+    INTERNAL = "internal"
 
 
 OPERATIONS = ["ask", "pending", "answered", "answer", "forget"]
@@ -597,6 +615,37 @@ class QuestionContent:
 
     question: QuestionAsker = dataclasses.field(default_factory=QuestionAsker)
     content: CatalogueContent | None = None
+
+
+@dataclasses.dataclass(kw_only=True)
+class OccurrenceChange:
+    """One occurrence's state after a change. Kind names the operator read that
+    discloses it: question is ReadQuestionContent, permission is
+    permission-operator@1 ReadPermissionDetails, and choice is ReadChoice.
+    Pending is an admission. Answered is a recorded answer, a dismissal or an
+    acknowledged choice. Enforced is an answered Allow whose rights rule has
+    landed; an answer with no rights effect never reads enforced. Withdrawn is
+    an occurrence that left the Book unanswered or was released, and expired is
+    one whose pending deadline passed. The change carries no record: the
+    operator reads it by id under the same authorization."""
+
+    id: str = ""
+    kind: OccurrenceKind | None = None
+    state: OccurrenceState | None = None
+
+
+@dataclasses.dataclass(kw_only=True)
+class OccurrenceChangePage:
+    """After a cursor, at most 256 changes in the order they committed; next
+    continues from the last change returned, and is the cursor given when none
+    is. An empty cursor returns every pending occurrence as pending, with next
+    at the newest change. Gap means the cursor is older than the retained
+    changes or another host epoch: restart with an empty cursor. Refusals carry
+    no changes and an empty next."""
+
+    outcome: OperatorPageOutcome | None = None
+    changes: list[OccurrenceChange] = dataclasses.field(default_factory=list)
+    next: str = ""
 
 
 @dataclasses.dataclass(kw_only=True)
@@ -1087,6 +1136,22 @@ class NotifierPage:
 
 
 @dataclasses.dataclass(kw_only=True)
+class NotificationChangePage:
+    """Notification occurrences changed after the caller's cursor, each as it
+    stands now with its presentation token, at most 64 records and 256 KiB.
+    removed lists the ids of occurrences no longer retained. An empty cursor
+    returns every retained occurrence. next continues from the last change
+    returned, and from the cursor given when none is. Gap means the cursor is
+    older than the retained changes or another host epoch: restart with an empty
+    cursor. Refusals carry no records and an empty next."""
+
+    outcome: OperatorPageOutcome | None = None
+    records: list[NotificationRecord] = dataclasses.field(default_factory=list)
+    removed: list[str] = dataclasses.field(default_factory=list)
+    next: str = ""
+
+
+@dataclasses.dataclass(kw_only=True)
 class _QuestionApplicationAskArguments:
     question: ApplicationQuestion = dataclasses.field(default_factory=ApplicationQuestion)
 
@@ -1173,6 +1238,12 @@ class _QuestionOperatorAnswerQuestionIfPendingArguments:
 class _QuestionOperatorListAnswersArguments:
     cursor: str = ""
     limit: int = 0
+
+
+@dataclasses.dataclass(kw_only=True)
+class _QuestionOperatorObserveArguments:
+    cursor: str = ""
+    wait_ms: int = 0
 
 
 @dataclasses.dataclass(kw_only=True)
@@ -1330,11 +1401,18 @@ class _NotificationOperatorListNotifiersArguments:
 
 
 @dataclasses.dataclass(kw_only=True)
+class _NotificationOperatorObserveArguments:
+    cursor: str = ""
+    wait_ms: int = 0
+
+
+@dataclasses.dataclass(kw_only=True)
 class _ServiceFrame:
     version: int = 0
     service: str = ""
     method: str = ""
     arguments: bytes | str = ""
+    timeout_ms: int | None = None
 
 
 @dataclasses.dataclass(kw_only=True)
@@ -1430,6 +1508,11 @@ class _QuestionOperatorAnswerQuestionIfPendingResult:
 @dataclasses.dataclass(kw_only=True)
 class _QuestionOperatorListAnswersResult:
     value: AnswerEntryPage = dataclasses.field(default_factory=AnswerEntryPage)
+
+
+@dataclasses.dataclass(kw_only=True)
+class _QuestionOperatorObserveResult:
+    value: OccurrenceChangePage = dataclasses.field(default_factory=OccurrenceChangePage)
 
 
 @dataclasses.dataclass(kw_only=True)
@@ -1565,6 +1648,11 @@ class _NotificationOperatorWithdrawProgramResult:
 @dataclasses.dataclass(kw_only=True)
 class _NotificationOperatorListNotifiersResult:
     value: NotifierPage = dataclasses.field(default_factory=NotifierPage)
+
+
+@dataclasses.dataclass(kw_only=True)
+class _NotificationOperatorObserveResult:
+    value: NotificationChangePage = dataclasses.field(default_factory=NotificationChangePage)
 
 
 def _write_question(out, v, depth):
@@ -2122,6 +2210,67 @@ def _write_question_content(out, v, depth):
         _esc(out, "content")
         out += b": "
         _write_catalogue_content(out, v.content, depth + 1)
+    out += b"\n"
+    _pad(out, depth)
+    out += b"}"
+
+
+def _write_occurrence_change(out, v, depth):
+    if isinstance(v.id, str):
+        _size = len(v.id.encode("utf-8", "surrogatepass"))
+        if _size < 1 or _size > 128: raise Refusal("bad_value", 0)
+    if isinstance(v.id, str) and any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.id): raise Refusal("bad_value", 0)
+    _closed_enum(OccurrenceKind, v.kind)
+    _closed_enum(OccurrenceState, v.state)
+    out += b"{"
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "id")
+    out += b": "
+    _esc(out, v.id)
+    out += b","
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "kind")
+    out += b": "
+    _esc(out, v.kind)
+    out += b","
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "state")
+    out += b": "
+    _esc(out, v.state)
+    out += b"\n"
+    _pad(out, depth)
+    out += b"}"
+
+
+def _write_occurrence_change_page(out, v, depth):
+    if isinstance(v.changes, list):
+        _size = len(v.changes)
+        if _size > 256: raise Refusal("bad_value", 0)
+    if isinstance(v.next, str):
+        _size = len(v.next.encode("utf-8", "surrogatepass"))
+        if _size > 256: raise Refusal("bad_value", 0)
+    _closed_enum(OperatorPageOutcome, v.outcome)
+    out += b"{"
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "outcome")
+    out += b": "
+    _esc(out, v.outcome)
+    out += b","
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "changes")
+    out += b": "
+    _write_list(out, v.changes, depth + 1, _write_occurrence_change)
+    out += b","
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "next")
+    out += b": "
+    _esc(out, v.next)
     out += b"\n"
     _pad(out, depth)
     out += b"}"
@@ -3344,6 +3493,54 @@ def _write_notifier_page(out, v, depth):
     out += b"}"
 
 
+def _write_notification_change_page(out, v, depth):
+    if isinstance(v.records, list):
+        _size = len(v.records)
+        if _size > 64: raise Refusal("bad_value", 0)
+    if isinstance(v.removed, list):
+        _size = len(v.removed)
+        if _size > 256: raise Refusal("bad_value", 0)
+    if isinstance(v.removed, list):
+        for oa_element in v.removed:
+            if isinstance(oa_element, str):
+                _size = len(oa_element.encode("utf-8", "surrogatepass"))
+                if _size < 1 or _size > 128: raise Refusal("bad_value", 0)
+    if isinstance(v.removed, list):
+        for oa_element in v.removed:
+            if isinstance(oa_element, str) and any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in oa_element): raise Refusal("bad_value", 0)
+    if isinstance(v.next, str):
+        _size = len(v.next.encode("utf-8", "surrogatepass"))
+        if _size > 256: raise Refusal("bad_value", 0)
+    _closed_enum(OperatorPageOutcome, v.outcome)
+    out += b"{"
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "outcome")
+    out += b": "
+    _esc(out, v.outcome)
+    out += b","
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "records")
+    out += b": "
+    _write_list(out, v.records, depth + 1, _write_notification_record)
+    out += b","
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "removed")
+    out += b": "
+    _strs(out, v.removed, depth + 1)
+    out += b","
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "next")
+    out += b": "
+    _esc(out, v.next)
+    out += b"\n"
+    _pad(out, depth)
+    out += b"}"
+
+
 def _write_oa_question_application_ask_arguments(out, v, depth):
     out += b"{"
     out += b"\n"
@@ -3594,6 +3791,29 @@ def _write_oa_question_operator_list_answers_arguments(out, v, depth):
     _esc(out, "limit")
     out += b": "
     _num(out, v.limit)
+    out += b"\n"
+    _pad(out, depth)
+    out += b"}"
+
+
+def _write_oa_question_operator_observe_arguments(out, v, depth):
+    if isinstance(v.cursor, str):
+        _size = len(v.cursor.encode("utf-8", "surrogatepass"))
+        if _size > 256: raise Refusal("bad_value", 0)
+    if type(v.wait_ms) is not int: raise Refusal("wrong_type", 0)
+    if v.wait_ms < 0 or v.wait_ms > 30000: raise Refusal("bad_value", 0)
+    out += b"{"
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "cursor")
+    out += b": "
+    _esc(out, v.cursor)
+    out += b","
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "wait_ms")
+    out += b": "
+    _num(out, v.wait_ms)
     out += b"\n"
     _pad(out, depth)
     out += b"}"
@@ -4036,7 +4256,32 @@ def _write_oa_notification_operator_list_notifiers_arguments(out, v, depth):
     out += b"}"
 
 
+def _write_oa_notification_operator_observe_arguments(out, v, depth):
+    if isinstance(v.cursor, str):
+        _size = len(v.cursor.encode("utf-8", "surrogatepass"))
+        if _size > 256: raise Refusal("bad_value", 0)
+    if type(v.wait_ms) is not int: raise Refusal("wrong_type", 0)
+    if v.wait_ms < 0 or v.wait_ms > 30000: raise Refusal("bad_value", 0)
+    out += b"{"
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "cursor")
+    out += b": "
+    _esc(out, v.cursor)
+    out += b","
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "wait_ms")
+    out += b": "
+    _num(out, v.wait_ms)
+    out += b"\n"
+    _pad(out, depth)
+    out += b"}"
+
+
 def _write_oa_service_frame(out, v, depth):
+    if v.timeout_ms is not None and type(v.timeout_ms) is not int: raise Refusal("wrong_type", 0)
+    if v.timeout_ms is not None and not (-9223372036854775808 <= v.timeout_ms <= 9223372036854775807): raise Refusal("number_spelling", 0)
     out += b"{"
     out += b"\n"
     _pad(out, depth + 1)
@@ -4061,6 +4306,13 @@ def _write_oa_service_frame(out, v, depth):
     _esc(out, "arguments")
     out += b": "
     out += v.arguments.encode("utf-8") if isinstance(v.arguments, str) else v.arguments
+    if v.timeout_ms is not None:
+        out += b","
+        out += b"\n"
+        _pad(out, depth + 1)
+        _esc(out, "timeout_ms")
+        out += b": "
+        _num(out, v.timeout_ms)
     out += b"\n"
     _pad(out, depth)
     out += b"}"
@@ -4307,6 +4559,18 @@ def _write_oa_question_operator_list_answers_result(out, v, depth):
     _esc(out, "value")
     out += b": "
     _write_answer_entry_page(out, v.value, depth + 1)
+    out += b"\n"
+    _pad(out, depth)
+    out += b"}"
+
+
+def _write_oa_question_operator_observe_result(out, v, depth):
+    out += b"{"
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "value")
+    out += b": "
+    _write_occurrence_change_page(out, v.value, depth + 1)
     out += b"\n"
     _pad(out, depth)
     out += b"}"
@@ -4631,6 +4895,18 @@ def _write_oa_notification_operator_list_notifiers_result(out, v, depth):
     _esc(out, "value")
     out += b": "
     _write_notifier_page(out, v.value, depth + 1)
+    out += b"\n"
+    _pad(out, depth)
+    out += b"}"
+
+
+def _write_oa_notification_operator_observe_result(out, v, depth):
+    out += b"{"
+    out += b"\n"
+    _pad(out, depth + 1)
+    _esc(out, "value")
+    out += b": "
+    _write_notification_change_page(out, v.value, depth + 1)
     out += b"\n"
     _pad(out, depth)
     out += b"}"
@@ -5969,6 +6245,123 @@ def _read_question_content(r):
     r.depth -= 1
     if seen & 1 != 1:
         raise r.refuse("missing_field")
+    return v
+
+
+def _read_occurrence_change(r):
+    if r.at() != _LBRACE:
+        raise r.refuse("wrong_type")
+    r.enter()
+    r.pos += 1
+    v = OccurrenceChange()
+    seen = 0
+    r.ws()
+    if r.at() != _RBRACE:
+        while True:
+            r.ws()
+            if r.at() != _QUOTE:
+                raise r.refuse("malformed")
+            key = r.string()
+            r.ws()
+            if r.at() != _COLON:
+                raise r.refuse("malformed")
+            r.pos += 1
+            r.ws()
+            if key == "id":
+                if seen & 1:
+                    raise r.refuse("duplicate_field")
+                seen |= 1
+                v.id = r.string()
+            elif key == "kind":
+                if seen & 2:
+                    raise r.refuse("duplicate_field")
+                seen |= 2
+                v.kind = r.string()
+            elif key == "state":
+                if seen & 4:
+                    raise r.refuse("duplicate_field")
+                seen |= 4
+                v.state = r.string()
+            else:
+                raise r.refuse("unknown_field")
+            r.ws()
+            if r.at() != _COMMA:
+                break
+            r.pos += 1
+    if r.at() != _RBRACE:
+        raise r.refuse("malformed")
+    r.pos += 1
+    r.depth -= 1
+    if seen & 7 != 7:
+        raise r.refuse("missing_field")
+    _size = len(v.id.encode("utf-8", "surrogatepass"))
+    if _size < 1 or _size > 128: raise r.refuse("bad_value")
+    if any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in v.id): raise r.refuse("bad_value")
+    try:
+        v.kind = OccurrenceKind(v.kind)
+    except ValueError:
+        raise r.refuse("bad_enum") from None
+    try:
+        v.state = OccurrenceState(v.state)
+    except ValueError:
+        raise r.refuse("bad_enum") from None
+    return v
+
+
+def _read_occurrence_change_page(r):
+    if r.at() != _LBRACE:
+        raise r.refuse("wrong_type")
+    r.enter()
+    r.pos += 1
+    v = OccurrenceChangePage()
+    seen = 0
+    r.ws()
+    if r.at() != _RBRACE:
+        while True:
+            r.ws()
+            if r.at() != _QUOTE:
+                raise r.refuse("malformed")
+            key = r.string()
+            r.ws()
+            if r.at() != _COLON:
+                raise r.refuse("malformed")
+            r.pos += 1
+            r.ws()
+            if key == "outcome":
+                if seen & 1:
+                    raise r.refuse("duplicate_field")
+                seen |= 1
+                v.outcome = r.string()
+            elif key == "changes":
+                if seen & 2:
+                    raise r.refuse("duplicate_field")
+                seen |= 2
+                v.changes = _read_list(r, _read_occurrence_change)
+            elif key == "next":
+                if seen & 4:
+                    raise r.refuse("duplicate_field")
+                seen |= 4
+                v.next = r.string()
+            else:
+                raise r.refuse("unknown_field")
+            r.ws()
+            if r.at() != _COMMA:
+                break
+            r.pos += 1
+    if r.at() != _RBRACE:
+        raise r.refuse("malformed")
+    r.pos += 1
+    r.depth -= 1
+    if seen & 7 != 7:
+        raise r.refuse("missing_field")
+    _size = len(v.changes)
+    if _size > 256: raise r.refuse("bad_value")
+    _size = len(v.next.encode("utf-8", "surrogatepass"))
+    if _size > 256: raise r.refuse("bad_value")
+    try:
+        v.outcome = OperatorPageOutcome(v.outcome)
+    except ValueError:
+        raise r.refuse("bad_enum") from None
     return v
 
 
@@ -8038,6 +8431,77 @@ def _read_notifier_page(r):
     return v
 
 
+def _read_notification_change_page(r):
+    if r.at() != _LBRACE:
+        raise r.refuse("wrong_type")
+    r.enter()
+    r.pos += 1
+    v = NotificationChangePage()
+    seen = 0
+    r.ws()
+    if r.at() != _RBRACE:
+        while True:
+            r.ws()
+            if r.at() != _QUOTE:
+                raise r.refuse("malformed")
+            key = r.string()
+            r.ws()
+            if r.at() != _COLON:
+                raise r.refuse("malformed")
+            r.pos += 1
+            r.ws()
+            if key == "outcome":
+                if seen & 1:
+                    raise r.refuse("duplicate_field")
+                seen |= 1
+                v.outcome = r.string()
+            elif key == "records":
+                if seen & 2:
+                    raise r.refuse("duplicate_field")
+                seen |= 2
+                v.records = _read_list(r, _read_notification_record)
+            elif key == "removed":
+                if seen & 4:
+                    raise r.refuse("duplicate_field")
+                seen |= 4
+                v.removed = r.str_list()
+            elif key == "next":
+                if seen & 8:
+                    raise r.refuse("duplicate_field")
+                seen |= 8
+                v.next = r.string()
+            else:
+                raise r.refuse("unknown_field")
+            r.ws()
+            if r.at() != _COMMA:
+                break
+            r.pos += 1
+    if r.at() != _RBRACE:
+        raise r.refuse("malformed")
+    r.pos += 1
+    r.depth -= 1
+    if seen & 15 != 15:
+        raise r.refuse("missing_field")
+    _size = len(v.records)
+    if _size > 64: raise r.refuse("bad_value")
+    _size = len(v.removed)
+    if _size > 256: raise r.refuse("bad_value")
+    if isinstance(v.removed, list):
+        for oa_element in v.removed:
+            _size = len(oa_element.encode("utf-8", "surrogatepass"))
+            if _size < 1 or _size > 128: raise r.refuse("bad_value")
+    if isinstance(v.removed, list):
+        for oa_element in v.removed:
+            if any(c < "\x20" or "\x7f" <= c <= "\x9f" for c in oa_element): raise r.refuse("bad_value")
+    _size = len(v.next.encode("utf-8", "surrogatepass"))
+    if _size > 256: raise r.refuse("bad_value")
+    try:
+        v.outcome = OperatorPageOutcome(v.outcome)
+    except ValueError:
+        raise r.refuse("bad_enum") from None
+    return v
+
+
 def _read_oa_question_application_ask_arguments(r):
     if r.at() != _LBRACE:
         raise r.refuse("wrong_type")
@@ -8710,6 +9174,53 @@ def _read_oa_question_operator_list_answers_arguments(r):
     r.depth -= 1
     if seen & 3 != 3:
         raise r.refuse("missing_field")
+    return v
+
+
+def _read_oa_question_operator_observe_arguments(r):
+    if r.at() != _LBRACE:
+        raise r.refuse("wrong_type")
+    r.enter()
+    r.pos += 1
+    v = _QuestionOperatorObserveArguments()
+    seen = 0
+    r.ws()
+    if r.at() != _RBRACE:
+        while True:
+            r.ws()
+            if r.at() != _QUOTE:
+                raise r.refuse("malformed")
+            key = r.string()
+            r.ws()
+            if r.at() != _COLON:
+                raise r.refuse("malformed")
+            r.pos += 1
+            r.ws()
+            if key == "cursor":
+                if seen & 1:
+                    raise r.refuse("duplicate_field")
+                seen |= 1
+                v.cursor = r.string()
+            elif key == "wait_ms":
+                if seen & 2:
+                    raise r.refuse("duplicate_field")
+                seen |= 2
+                v.wait_ms = r.integer(-9223372036854775808, 9223372036854775807)
+            else:
+                raise r.refuse("unknown_field")
+            r.ws()
+            if r.at() != _COMMA:
+                break
+            r.pos += 1
+    if r.at() != _RBRACE:
+        raise r.refuse("malformed")
+    r.pos += 1
+    r.depth -= 1
+    if seen & 3 != 3:
+        raise r.refuse("missing_field")
+    _size = len(v.cursor.encode("utf-8", "surrogatepass"))
+    if _size > 256: raise r.refuse("bad_value")
+    if v.wait_ms < 0 or v.wait_ms > 30000: raise r.refuse("bad_value")
     return v
 
 
@@ -9860,6 +10371,53 @@ def _read_oa_notification_operator_list_notifiers_arguments(r):
     return v
 
 
+def _read_oa_notification_operator_observe_arguments(r):
+    if r.at() != _LBRACE:
+        raise r.refuse("wrong_type")
+    r.enter()
+    r.pos += 1
+    v = _NotificationOperatorObserveArguments()
+    seen = 0
+    r.ws()
+    if r.at() != _RBRACE:
+        while True:
+            r.ws()
+            if r.at() != _QUOTE:
+                raise r.refuse("malformed")
+            key = r.string()
+            r.ws()
+            if r.at() != _COLON:
+                raise r.refuse("malformed")
+            r.pos += 1
+            r.ws()
+            if key == "cursor":
+                if seen & 1:
+                    raise r.refuse("duplicate_field")
+                seen |= 1
+                v.cursor = r.string()
+            elif key == "wait_ms":
+                if seen & 2:
+                    raise r.refuse("duplicate_field")
+                seen |= 2
+                v.wait_ms = r.integer(-9223372036854775808, 9223372036854775807)
+            else:
+                raise r.refuse("unknown_field")
+            r.ws()
+            if r.at() != _COMMA:
+                break
+            r.pos += 1
+    if r.at() != _RBRACE:
+        raise r.refuse("malformed")
+    r.pos += 1
+    r.depth -= 1
+    if seen & 3 != 3:
+        raise r.refuse("missing_field")
+    _size = len(v.cursor.encode("utf-8", "surrogatepass"))
+    if _size > 256: raise r.refuse("bad_value")
+    if v.wait_ms < 0 or v.wait_ms > 30000: raise r.refuse("bad_value")
+    return v
+
+
 def _read_oa_service_frame(r):
     if r.at() != _LBRACE:
         raise r.refuse("wrong_type")
@@ -9899,6 +10457,11 @@ def _read_oa_service_frame(r):
                     raise r.refuse("duplicate_field")
                 seen |= 8
                 v.arguments = r.raw_value()
+            elif key == "timeout_ms":
+                if seen & 16:
+                    raise r.refuse("duplicate_field")
+                seen |= 16
+                v.timeout_ms = r.integer(-9223372036854775808, 9223372036854775807)
             else:
                 raise r.refuse("unknown_field")
             r.ws()
@@ -10626,6 +11189,45 @@ def _read_oa_question_operator_list_answers_result(r):
                     raise r.refuse("duplicate_field")
                 seen |= 1
                 v.value = _read_answer_entry_page(r)
+            else:
+                raise r.refuse("unknown_field")
+            r.ws()
+            if r.at() != _COMMA:
+                break
+            r.pos += 1
+    if r.at() != _RBRACE:
+        raise r.refuse("malformed")
+    r.pos += 1
+    r.depth -= 1
+    if seen & 1 != 1:
+        raise r.refuse("missing_field")
+    return v
+
+
+def _read_oa_question_operator_observe_result(r):
+    if r.at() != _LBRACE:
+        raise r.refuse("wrong_type")
+    r.enter()
+    r.pos += 1
+    v = _QuestionOperatorObserveResult()
+    seen = 0
+    r.ws()
+    if r.at() != _RBRACE:
+        while True:
+            r.ws()
+            if r.at() != _QUOTE:
+                raise r.refuse("malformed")
+            key = r.string()
+            r.ws()
+            if r.at() != _COLON:
+                raise r.refuse("malformed")
+            r.pos += 1
+            r.ws()
+            if key == "value":
+                if seen & 1:
+                    raise r.refuse("duplicate_field")
+                seen |= 1
+                v.value = _read_occurrence_change_page(r)
             else:
                 raise r.refuse("unknown_field")
             r.ws()
@@ -11694,6 +12296,45 @@ def _read_oa_notification_operator_list_notifiers_result(r):
     return v
 
 
+def _read_oa_notification_operator_observe_result(r):
+    if r.at() != _LBRACE:
+        raise r.refuse("wrong_type")
+    r.enter()
+    r.pos += 1
+    v = _NotificationOperatorObserveResult()
+    seen = 0
+    r.ws()
+    if r.at() != _RBRACE:
+        while True:
+            r.ws()
+            if r.at() != _QUOTE:
+                raise r.refuse("malformed")
+            key = r.string()
+            r.ws()
+            if r.at() != _COLON:
+                raise r.refuse("malformed")
+            r.pos += 1
+            r.ws()
+            if key == "value":
+                if seen & 1:
+                    raise r.refuse("duplicate_field")
+                seen |= 1
+                v.value = _read_notification_change_page(r)
+            else:
+                raise r.refuse("unknown_field")
+            r.ws()
+            if r.at() != _COMMA:
+                break
+            r.pos += 1
+    if r.at() != _RBRACE:
+        raise r.refuse("malformed")
+    r.pos += 1
+    r.depth -= 1
+    if seen & 1 != 1:
+        raise r.refuse("missing_field")
+    return v
+
+
 def decode(data):
     r = _Reader(bytes(data))
     r.ws()
@@ -11723,6 +12364,8 @@ _JSON_RECORDS = {
     QuestionAsker: (_write_question_asker, _read_question_asker),
     CatalogueContent: (_write_catalogue_content, _read_catalogue_content),
     QuestionContent: (_write_question_content, _read_question_content),
+    OccurrenceChange: (_write_occurrence_change, _read_occurrence_change),
+    OccurrenceChangePage: (_write_occurrence_change_page, _read_occurrence_change_page),
     RequestRef: (_write_request_ref, _read_request_ref),
     ChoiceOption: (_write_choice_option, _read_choice_option),
     ChoiceRequest: (_write_choice_request, _read_choice_request),
@@ -11758,6 +12401,7 @@ _JSON_RECORDS = {
     NotifierDay: (_write_notifier_day, _read_notifier_day),
     NotifierCount: (_write_notifier_count, _read_notifier_count),
     NotifierPage: (_write_notifier_page, _read_notifier_page),
+    NotificationChangePage: (_write_notification_change_page, _read_notification_change_page),
 }
 
 
@@ -11825,11 +12469,30 @@ def _service_encode(encoder, value, depth):
     return bytes(out)
 
 
-def _service_request(service, method, arguments):
-    v = _ServiceFrame(version=1, service=service, method=method, arguments=arguments)
+def _service_payload(frame):
+    value = _service_decode(_read_oa_service_frame, frame)
+    if value.version != 1:
+        raise DispatchError("unknown_version")
+    return value
+
+
+def _service_request(service, method, arguments, timeout_ms=None):
+    v = _ServiceFrame(version=1, service=service, method=method, arguments=arguments, timeout_ms=timeout_ms)
     frame = _service_encode(_write_oa_service_frame, v, 0)
     _service_decode(_read_oa_service_frame, frame)
     return frame
+
+
+def _service_exchange(transport, service, method, arguments):
+    frame = _service_request(service, method, arguments)
+    exchange = getattr(transport, "_exchange_frame_timed", None)
+    if exchange is None:
+        return transport.exchange_frame(frame)
+    timed = _service_request(service, method, arguments, timeout_ms=0)
+    # The encoder writes timeout_ms last. Split its known final zero only.
+    if not timed.endswith(b'"timeout_ms": 0\n}'):
+        raise Refusal("missing_field", 0)
+    return exchange(frame, timed[:-3], timed[-2:])
 
 
 def _service_check(kind, value, depth=0):
@@ -11911,6 +12574,180 @@ def _service_response(frame, service, method):
         raise ServiceError(error.code, error.message)
     return reply.payload
 
+
+import contextvars as _contextvars
+
+
+class CallContext:
+    """The context a handler call runs under (abstraction-ipc IPC-A1, IPC-D5).
+
+    deadline is a time.monotonic() value, the caller's remaining time the frame
+    carried as timeout_ms, or None when it carried none. closed is a
+    threading.Event the receiver sets when the caller's connection closes."""
+
+    def __init__(self, deadline=None, closed=None):
+        import threading
+        self.deadline = deadline
+        self.closed = closed if closed is not None else threading.Event()
+
+    def remaining(self):
+        """Seconds until the deadline, never below zero, or None without one."""
+        if self.deadline is None:
+            return None
+        import time
+        return max(0.0, self.deadline - time.monotonic())
+
+    def done(self):
+        """Whether the caller's deadline passed or its connection closed."""
+        left = self.remaining()
+        return self.closed.is_set() or (left is not None and left <= 0)
+
+    def wait(self, timeout=None):
+        """Blocks until done() or timeout seconds pass, and answers done()."""
+        import threading
+        left = self.remaining()
+        if left is not None and (timeout is None or left < timeout):
+            timeout = left
+        if timeout is not None:
+            timeout = min(timeout, threading.TIMEOUT_MAX)
+        self.closed.wait(timeout)
+        return self.done()
+
+
+_CALL = _contextvars.ContextVar("call")
+
+
+def call_context():
+    """The CallContext of the handler call running now; outside one, a context
+    with no deadline that never closes."""
+    return _CALL.get(None) or CallContext()
+
+
+def _call_context(request, closed):
+    # A timeout_ms above 100 years reads as absent (abstraction-ipc IPC-A1).
+    deadline = None
+    if request.timeout_ms is not None and request.timeout_ms <= 100 * 365 * 24 * 3600 * 1000:
+        import time
+        deadline = time.monotonic() + max(0, request.timeout_ms) / 1000.0
+    return CallContext(deadline, closed)
+
+
+def _service_reply(request, payload, error=None):
+    # The reply to request: payload on success, else error's code. Even an
+    # error's diagnostic is validated before it reaches the wire.
+    reply = _ServiceReply(version=1, service=request.service, method=request.method,
+                          ok=error is None, payload=payload)
+    if error is not None:
+        if isinstance(error, ServiceError):
+            if error.code:
+                failure = _ServiceError(code=error.code, message=error.message or "")
+            else:
+                failure = _ServiceError(code="internal", message="handler failed")
+        elif isinstance(error, Refusal):
+            failure = _ServiceError(code=error.word)
+        else:
+            failure = _ServiceError(code=error.code)
+        reply.payload = _service_encode(_write_oa_service_error, failure, 1)
+    frame = _service_encode(_write_oa_service_reply, reply, 0)
+    _service_decode(_read_oa_service_reply, frame)
+    return frame
+
+
+def _service_result(cls, writer, reader, kind, result):
+    # A handler's result as the reply payload; a result the contract refuses
+    # reads invalid_result.
+    try:
+        if kind is None:
+            value = cls()
+        else:
+            _service_check(kind, result)
+            value = cls(value=result)
+        payload = _service_encode(writer, value, 1)
+        _service_decode(reader, payload, 1)
+    except Exception:
+        raise ServiceError("invalid_result", "") from None
+    return payload
+
+
+def _handler_failed(service, method):
+    # The reply stays internal; the exception goes to standard error,
+    # which the runtime keeps as the process log.
+    import sys
+    import traceback
+    try:
+        sys.stderr.write("%s %s: handler failed\n%s" % (service, method, traceback.format_exc()))
+    except Exception:
+        pass
+
+
+def _describe_endpoint(request, program, version, services):
+    if request.method != "Describe":
+        return _service_reply(request, "", DispatchError("unknown_method"))
+    arguments = request.arguments.encode("utf-8") if isinstance(request.arguments, str) else bytes(request.arguments)
+    inner = arguments.strip(bytes(_WS))
+    if inner[:1] != b"{" or inner[-1:] != b"}" or inner[1:-1].strip(bytes(_WS)):
+        return _service_reply(request, "", Refusal("unknown_field", 0))
+    out = bytearray(b'{"value":{"outcome":"described","program":')
+    _esc(out, program)
+    out += b',"version":'
+    _esc(out, version)
+    out += b',"services":['
+    for i, service in enumerate(services):
+        contract, ready, why = service.describe_service()
+        guarantees, capabilities = service.describe_service_metadata()
+        if i:
+            out += b","
+        out += b'{"contract":'
+        _esc(out, contract)
+        out += b',"readiness":"ready","why":' if ready else b',"readiness":"not_ready","why":'
+        _esc(out, "" if ready else why)
+        out += b',"guarantees":['
+        for j, guarantee in enumerate(guarantees or []):
+            if j:
+                out += b","
+            _esc(out, guarantee)
+        out += b'],"capabilities":{'
+        for j, key in enumerate(sorted(capabilities or {}, key=lambda k: k.encode("utf-8"))):
+            if j:
+                out += b","
+            _esc(out, key)
+            out += b":"
+            _esc(out, capabilities[key])
+        out += b"}}"
+    out += b"]}}"
+    return _service_reply(request, bytes(out))
+
+
+def serve_endpoint(frame, program, version, *services, closed=None):
+    """Answer one request-response frame for an endpoint hosting services,
+    each a generated dispatcher of any package. An abstraction.facade/endpoint@1
+    Describe frame lists them in the order given, with program and version as
+    the provider's own display name and version, never authority. Any other
+    frame goes to the dispatcher of the service it names; a frame naming none
+    reads unknown_service, and a service that takes only one-way frames reads
+    wrong_mode. A malformed envelope raises Refusal or DispatchError. closed,
+    a threading.Event the receiver sets when the caller's connection closes,
+    reaches each dispatcher that takes it (CallContext)."""
+    request = _service_payload(frame)
+    if request.service == "abstraction.facade/endpoint@1":
+        return _describe_endpoint(request, program, version, services)
+    for service in services:
+        if service.service_contract() != request.service:
+            continue
+        exchange = getattr(service, "exchange_frame", None)
+        if exchange is None:
+            return _service_reply(request, "", DispatchError("wrong_mode"))
+        if closed is not None:
+            import inspect
+            try:
+                takes = "closed" in inspect.signature(exchange).parameters
+            except (TypeError, ValueError):
+                takes = False
+            if takes:
+                return exchange(frame, closed=closed)
+        return exchange(frame)
+    return _service_reply(request, "", DispatchError("unknown_service"))
+
 _SERVICE_RECORDS = {
     "Question": (Question, [("asker", "string", "never"), ("key", "string", "never"), ("slots", "map<string,string>", "zero"), ]),
     "Request": (Request, [("op", "string", "never"), ("ask", "Question", "absent"), ("wait", "bool", "zero"), ("id", "string", "absent"), ("option", "string", "absent"), ("admin", "string", "absent"), ]),
@@ -11930,6 +12767,8 @@ _SERVICE_RECORDS = {
     "QuestionAsker": (QuestionAsker, [("details", "QuestionDetails", "never"), ("program", "string", "absent"), ]),
     "CatalogueContent": (CatalogueContent, [("slots", "map<string,string>", "never"), ("permission", "PermissionRequest", "absent"), ]),
     "QuestionContent": (QuestionContent, [("question", "QuestionAsker", "never"), ("content", "CatalogueContent", "absent"), ]),
+    "OccurrenceChange": (OccurrenceChange, [("id", "string", "never"), ("kind", "enum", "never"), ("state", "enum", "never"), ]),
+    "OccurrenceChangePage": (OccurrenceChangePage, [("outcome", "enum", "never"), ("changes", "list<OccurrenceChange>", "never"), ("next", "string", "never"), ]),
     "RequestRef": (RequestRef, [("key", "string", "never"), ("replay_until_ms", "i64", "never"), ]),
     "ChoiceOption": (ChoiceOption, [("id", "string", "never"), ("label", "string", "never"), ]),
     "ChoiceRequest": (ChoiceRequest, [("request_ref", "RequestRef", "never"), ("title", "string", "never"), ("options", "list<ChoiceOption>", "never"), ("pending_until_ms", "i64", "never"), ]),
@@ -11965,6 +12804,7 @@ _SERVICE_RECORDS = {
     "NotifierDay": (NotifierDay, [("day_ms", "i64", "never"), ("posts", "i64", "never"), ]),
     "NotifierCount": (NotifierCount, [("program", "string", "never"), ("asker", "string", "never"), ("days", "list<NotifierDay>", "never"), ("last_posted_ms", "i64", "never"), ]),
     "NotifierPage": (NotifierPage, [("outcome", "enum", "never"), ("notifiers", "list<NotifierCount>", "never"), ("next", "string", "never"), ("complete", "bool", "never"), ]),
+    "NotificationChangePage": (NotificationChangePage, [("outcome", "enum", "never"), ("records", "list<NotificationRecord>", "never"), ("removed", "list<string>", "never"), ("next", "string", "never"), ]),
     "OAQuestionApplicationAskArguments": (_QuestionApplicationAskArguments, [("question", "ApplicationQuestion", "never"), ]),
     "OAQuestionApplicationObserveArguments": (_QuestionApplicationObserveArguments, [("request_key", "string", "never"), ("wait_ms", "i64", "never"), ]),
     "OAQuestionOperatorReadQuestionContentArguments": (_QuestionOperatorReadQuestionContentArguments, [("id", "string", "never"), ]),
@@ -11981,6 +12821,7 @@ _SERVICE_RECORDS = {
     "OAQuestionOperatorReadQuestionAskerArguments": (_QuestionOperatorReadQuestionAskerArguments, [("id", "string", "never"), ]),
     "OAQuestionOperatorAnswerQuestionIfPendingArguments": (_QuestionOperatorAnswerQuestionIfPendingArguments, [("id", "string", "never"), ("option", "string", "never"), ]),
     "OAQuestionOperatorListAnswersArguments": (_QuestionOperatorListAnswersArguments, [("cursor", "string", "never"), ("limit", "i64", "never"), ]),
+    "OAQuestionOperatorObserveArguments": (_QuestionOperatorObserveArguments, [("cursor", "string", "never"), ("wait_ms", "i64", "never"), ]),
     "OAChoiceApplicationAskArguments": (_ChoiceApplicationAskArguments, [("request", "ChoiceRequest", "never"), ]),
     "OAChoiceApplicationObserveArguments": (_ChoiceApplicationObserveArguments, [("request_ref", "RequestRef", "never"), ("wait_ms", "i64", "never"), ]),
     "OAChoiceApplicationAnswerArguments": (_ChoiceApplicationAnswerArguments, [("request_ref", "RequestRef", "never"), ("option", "string", "never"), ("if_pending", "bool", "never"), ]),
@@ -12008,7 +12849,8 @@ _SERVICE_RECORDS = {
     "OANotificationOperatorDismissArguments": (_NotificationOperatorDismissArguments, [("id", "string", "never"), ]),
     "OANotificationOperatorWithdrawProgramArguments": (_NotificationOperatorWithdrawProgramArguments, [("program", "string", "never"), ]),
     "OANotificationOperatorListNotifiersArguments": (_NotificationOperatorListNotifiersArguments, [("cursor", "string", "never"), ("limit", "i64", "never"), ]),
-    "OAServiceFrame": (_ServiceFrame, [("version", "i32", "never"), ("service", "string", "never"), ("method", "string", "never"), ("arguments", "json", "never"), ]),
+    "OANotificationOperatorObserveArguments": (_NotificationOperatorObserveArguments, [("cursor", "string", "never"), ("wait_ms", "i64", "never"), ]),
+    "OAServiceFrame": (_ServiceFrame, [("version", "i32", "never"), ("service", "string", "never"), ("method", "string", "never"), ("arguments", "json", "never"), ("timeout_ms", "i64", "absent"), ]),
     "OAServiceReply": (_ServiceReply, [("version", "i32", "never"), ("service", "string", "never"), ("method", "string", "never"), ("ok", "bool", "never"), ("payload", "json", "never"), ]),
     "OAServiceError": (_ServiceError, [("code", "string", "never"), ("message", "string", "never"), ]),
     "OAQuestionApplicationAskResult": (_QuestionApplicationAskResult, [("value", "QuestionObservation", "never"), ]),
@@ -12027,6 +12869,7 @@ _SERVICE_RECORDS = {
     "OAQuestionOperatorReadQuestionAskerResult": (_QuestionOperatorReadQuestionAskerResult, [("value", "QuestionAsker", "never"), ]),
     "OAQuestionOperatorAnswerQuestionIfPendingResult": (_QuestionOperatorAnswerQuestionIfPendingResult, [("value", "OperatorDecision", "never"), ]),
     "OAQuestionOperatorListAnswersResult": (_QuestionOperatorListAnswersResult, [("value", "AnswerEntryPage", "never"), ]),
+    "OAQuestionOperatorObserveResult": (_QuestionOperatorObserveResult, [("value", "OccurrenceChangePage", "never"), ]),
     "OAChoiceApplicationAskResult": (_ChoiceApplicationAskResult, [("value", "ChoiceObservation", "never"), ]),
     "OAChoiceApplicationObserveResult": (_ChoiceApplicationObserveResult, [("value", "ChoiceObservation", "never"), ]),
     "OAChoiceApplicationAnswerResult": (_ChoiceApplicationAnswerResult, [("value", "ChoiceDecision", "never"), ]),
@@ -12054,6 +12897,7 @@ _SERVICE_RECORDS = {
     "OANotificationOperatorDismissResult": (_NotificationOperatorDismissResult, [("value", "NotificationDecision", "never"), ]),
     "OANotificationOperatorWithdrawProgramResult": (_NotificationOperatorWithdrawProgramResult, [("value", "NotificationDecision", "never"), ]),
     "OANotificationOperatorListNotifiersResult": (_NotificationOperatorListNotifiersResult, [("value", "NotifierPage", "never"), ]),
+    "OANotificationOperatorObserveResult": (_NotificationOperatorObserveResult, [("value", "NotificationChangePage", "never"), ]),
 }
 
 
@@ -12096,8 +12940,7 @@ class QuestionApplicationClient(QuestionApplication):
         _args.question = question
         _arguments = _service_encode(_write_oa_question_application_ask_arguments, _args, 1)
         _service_decode(_read_oa_question_application_ask_arguments, _arguments, 1)
-        _request = _service_request("abstraction.asks/application@1", "Ask", _arguments)
-        _payload = _service_response(self._transport.exchange_frame(_request), "abstraction.asks/application@1", "Ask")
+        _payload = _service_response(_service_exchange(self._transport, "abstraction.asks/application@1", "Ask", _arguments), "abstraction.asks/application@1", "Ask")
         _result = _service_decode(_read_oa_question_application_ask_result, _payload, 1)
         if (_result.value.outcome == "pending" or _result.value.outcome == "answered") != (_result.value.answer is not None):
             raise ServiceError("invalid_result", "")
@@ -12111,12 +12954,103 @@ class QuestionApplicationClient(QuestionApplication):
         _args.wait_ms = wait_ms
         _arguments = _service_encode(_write_oa_question_application_observe_arguments, _args, 1)
         _service_decode(_read_oa_question_application_observe_arguments, _arguments, 1)
-        _request = _service_request("abstraction.asks/application@1", "Observe", _arguments)
-        _payload = _service_response(self._transport.exchange_frame(_request), "abstraction.asks/application@1", "Observe")
+        _payload = _service_response(_service_exchange(self._transport, "abstraction.asks/application@1", "Observe", _arguments), "abstraction.asks/application@1", "Observe")
         _result = _service_decode(_read_oa_question_application_observe_result, _payload, 1)
         if (_result.value.outcome == "pending" or _result.value.outcome == "answered") != (_result.value.answer is not None):
             raise ServiceError("invalid_result", "")
         return _result.value
+
+
+class QuestionApplicationDispatcher:
+    """Answers abstraction.asks/application@1 frames with handler, an object with QuestionApplication's methods.
+
+    Every argument is decoded and validated before the handler is called.
+    A handler's ServiceError becomes the reply's code and message; any other
+    exception reads internal and is written to standard error, and a
+    result the contract refuses reads invalid_result. A handler method
+    ready() returning (bool, str), and describe_metadata() returning
+    (guarantees, capabilities), feed endpoint@1 Describe.
+    """
+
+    def __init__(self, handler):
+        self.handler = handler
+
+    def service_contract(self):
+        """The wire name serve_endpoint routes this dispatcher's frames by."""
+        return "abstraction.asks/application@1"
+
+    def describe_service(self):
+        """(contract, ready, why) as abstraction.facade/endpoint@1 Describe lists it."""
+        ready = getattr(self.handler, "ready", None)
+        if ready is None:
+            return "abstraction.asks/application@1", True, ""
+        ok, why = ready()
+        return "abstraction.asks/application@1", bool(ok), "" if ok else why
+
+    def describe_service_metadata(self):
+        """The handler's optional (guarantees, capabilities) display facts."""
+        metadata = getattr(self.handler, "describe_metadata", None)
+        return metadata() if metadata is not None else ([], {})
+
+    def write_frame(self, frame):
+        request = _service_payload(frame)
+        if request.service != "abstraction.asks/application@1":
+            raise DispatchError("unknown_service")
+        if request.method == "Ask":
+            raise DispatchError("wrong_mode")
+        if request.method == "Observe":
+            raise DispatchError("wrong_mode")
+        raise DispatchError("unknown_method")
+
+    def exchange_frame(self, frame, closed=None):
+        """Answers frame. closed, a threading.Event the receiver sets when the
+        caller's connection closes, and the frame's timeout_ms make the
+        CallContext the handler reads through call_context()."""
+        request = _service_payload(frame)
+        if request.service == "abstraction.facade/endpoint@1":
+            return _describe_endpoint(request, "", "", (self,))
+        if request.service != "abstraction.asks/application@1":
+            return _service_reply(request, "", DispatchError("unknown_service"))
+        token = _CALL.set(_call_context(request, closed))
+        try:
+            if request.method == "Ask":
+                args = _service_decode(_read_oa_question_application_ask_arguments, request.arguments, 1)
+                return _service_reply(request, self._invoke_ask(args))
+            if request.method == "Observe":
+                args = _service_decode(_read_oa_question_application_observe_arguments, request.arguments, 1)
+                return _service_reply(request, self._invoke_observe(args))
+            raise DispatchError("unknown_method")
+        except (ServiceError, DispatchError, Refusal) as error:
+            failure = error
+        finally:
+            _CALL.reset(token)
+        return _service_reply(request, "", failure)
+
+    def _invoke_ask(self, args):
+        try:
+            result = self.handler.ask(args.question)
+        except ServiceError:
+            raise
+        except Exception:
+            _handler_failed("abstraction.asks/application@1", "Ask")
+            raise ServiceError("internal", "handler failed") from None
+        payload = _service_result(_QuestionApplicationAskResult, _write_oa_question_application_ask_result, _read_oa_question_application_ask_result, "QuestionObservation", result)
+        if (result.outcome == "pending" or result.outcome == "answered") != (result.answer is not None):
+            raise ServiceError("invalid_result", "")
+        return payload
+
+    def _invoke_observe(self, args):
+        try:
+            result = self.handler.observe(args.request_key, args.wait_ms)
+        except ServiceError:
+            raise
+        except Exception:
+            _handler_failed("abstraction.asks/application@1", "Observe")
+            raise ServiceError("internal", "handler failed") from None
+        payload = _service_result(_QuestionApplicationObserveResult, _write_oa_question_application_observe_result, _read_oa_question_application_observe_result, "QuestionObservation", result)
+        if (result.outcome == "pending" or result.outcome == "answered") != (result.answer is not None):
+            raise ServiceError("invalid_result", "")
+        return payload
 
 
 class QuestionOperator:
@@ -12251,6 +13185,16 @@ class QuestionOperator:
         apply. An earlier operator@1 service answers unknown_method."""
         raise NotImplementedError
 
+    def observe(self, cursor: str, wait_ms: int) -> OccurrenceChangePage:
+        """Wait at most wait_ms for a change after cursor to an occurrence
+        ListQuestions, ListPermissions or ListChoices would list: admission,
+        answer, enforcement of an answered Allow, withdrawal and expiry. Return
+        at once when changes are ready. Operator authorization is rechecked
+        after every read and before changes return. A wait that ends with none
+        returns page with no changes. Waiting changes nothing. An earlier
+        operator@1 service answers unknown_method."""
+        raise NotImplementedError
+
 
 class QuestionOperatorClient(QuestionOperator):
     """Calls abstraction.asks/operator@1 through a transport that exchanges frames."""
@@ -12264,8 +13208,7 @@ class QuestionOperatorClient(QuestionOperator):
         _args.id = id
         _arguments = _service_encode(_write_oa_question_operator_read_question_content_arguments, _args, 1)
         _service_decode(_read_oa_question_operator_read_question_content_arguments, _arguments, 1)
-        _request = _service_request("abstraction.asks/operator@1", "ReadQuestionContent", _arguments)
-        _payload = _service_response(self._transport.exchange_frame(_request), "abstraction.asks/operator@1", "ReadQuestionContent")
+        _payload = _service_response(_service_exchange(self._transport, "abstraction.asks/operator@1", "ReadQuestionContent", _arguments), "abstraction.asks/operator@1", "ReadQuestionContent")
         _result = _service_decode(_read_oa_question_operator_read_question_content_result, _payload, 1)
         return _result.value
 
@@ -12277,8 +13220,7 @@ class QuestionOperatorClient(QuestionOperator):
         _args.limit = limit
         _arguments = _service_encode(_write_oa_question_operator_list_answer_contents_arguments, _args, 1)
         _service_decode(_read_oa_question_operator_list_answer_contents_arguments, _arguments, 1)
-        _request = _service_request("abstraction.asks/operator@1", "ListAnswerContents", _arguments)
-        _payload = _service_response(self._transport.exchange_frame(_request), "abstraction.asks/operator@1", "ListAnswerContents")
+        _payload = _service_response(_service_exchange(self._transport, "abstraction.asks/operator@1", "ListAnswerContents", _arguments), "abstraction.asks/operator@1", "ListAnswerContents")
         _result = _service_decode(_read_oa_question_operator_list_answer_contents_result, _payload, 1)
         return _result.value
 
@@ -12290,8 +13232,7 @@ class QuestionOperatorClient(QuestionOperator):
         _args.limit = limit
         _arguments = _service_encode(_write_oa_question_operator_list_choices_arguments, _args, 1)
         _service_decode(_read_oa_question_operator_list_choices_arguments, _arguments, 1)
-        _request = _service_request("abstraction.asks/operator@1", "ListChoices", _arguments)
-        _payload = _service_response(self._transport.exchange_frame(_request), "abstraction.asks/operator@1", "ListChoices")
+        _payload = _service_response(_service_exchange(self._transport, "abstraction.asks/operator@1", "ListChoices", _arguments), "abstraction.asks/operator@1", "ListChoices")
         _result = _service_decode(_read_oa_question_operator_list_choices_result, _payload, 1)
         return _result.value
 
@@ -12301,8 +13242,7 @@ class QuestionOperatorClient(QuestionOperator):
         _args.id = id
         _arguments = _service_encode(_write_oa_question_operator_read_choice_arguments, _args, 1)
         _service_decode(_read_oa_question_operator_read_choice_arguments, _arguments, 1)
-        _request = _service_request("abstraction.asks/operator@1", "ReadChoice", _arguments)
-        _payload = _service_response(self._transport.exchange_frame(_request), "abstraction.asks/operator@1", "ReadChoice")
+        _payload = _service_response(_service_exchange(self._transport, "abstraction.asks/operator@1", "ReadChoice", _arguments), "abstraction.asks/operator@1", "ReadChoice")
         _result = _service_decode(_read_oa_question_operator_read_choice_result, _payload, 1)
         return _result.value
 
@@ -12316,8 +13256,7 @@ class QuestionOperatorClient(QuestionOperator):
         _args.if_pending = if_pending
         _arguments = _service_encode(_write_oa_question_operator_answer_choice_arguments, _args, 1)
         _service_decode(_read_oa_question_operator_answer_choice_arguments, _arguments, 1)
-        _request = _service_request("abstraction.asks/operator@1", "AnswerChoice", _arguments)
-        _payload = _service_response(self._transport.exchange_frame(_request), "abstraction.asks/operator@1", "AnswerChoice")
+        _payload = _service_response(_service_exchange(self._transport, "abstraction.asks/operator@1", "AnswerChoice", _arguments), "abstraction.asks/operator@1", "AnswerChoice")
         _result = _service_decode(_read_oa_question_operator_answer_choice_result, _payload, 1)
         return _result.value
 
@@ -12327,8 +13266,7 @@ class QuestionOperatorClient(QuestionOperator):
         _args.id = id
         _arguments = _service_encode(_write_oa_question_operator_dismiss_choice_arguments, _args, 1)
         _service_decode(_read_oa_question_operator_dismiss_choice_arguments, _arguments, 1)
-        _request = _service_request("abstraction.asks/operator@1", "DismissChoice", _arguments)
-        _payload = _service_response(self._transport.exchange_frame(_request), "abstraction.asks/operator@1", "DismissChoice")
+        _payload = _service_response(_service_exchange(self._transport, "abstraction.asks/operator@1", "DismissChoice", _arguments), "abstraction.asks/operator@1", "DismissChoice")
         _result = _service_decode(_read_oa_question_operator_dismiss_choice_result, _payload, 1)
         return _result.value
 
@@ -12340,8 +13278,7 @@ class QuestionOperatorClient(QuestionOperator):
         _args.limit = limit
         _arguments = _service_encode(_write_oa_question_operator_list_questions_arguments, _args, 1)
         _service_decode(_read_oa_question_operator_list_questions_arguments, _arguments, 1)
-        _request = _service_request("abstraction.asks/operator@1", "ListQuestions", _arguments)
-        _payload = _service_response(self._transport.exchange_frame(_request), "abstraction.asks/operator@1", "ListQuestions")
+        _payload = _service_response(_service_exchange(self._transport, "abstraction.asks/operator@1", "ListQuestions", _arguments), "abstraction.asks/operator@1", "ListQuestions")
         _result = _service_decode(_read_oa_question_operator_list_questions_result, _payload, 1)
         return _result.value
 
@@ -12353,8 +13290,7 @@ class QuestionOperatorClient(QuestionOperator):
         _args.option = option
         _arguments = _service_encode(_write_oa_question_operator_answer_question_arguments, _args, 1)
         _service_decode(_read_oa_question_operator_answer_question_arguments, _arguments, 1)
-        _request = _service_request("abstraction.asks/operator@1", "AnswerQuestion", _arguments)
-        _payload = _service_response(self._transport.exchange_frame(_request), "abstraction.asks/operator@1", "AnswerQuestion")
+        _payload = _service_response(_service_exchange(self._transport, "abstraction.asks/operator@1", "AnswerQuestion", _arguments), "abstraction.asks/operator@1", "AnswerQuestion")
         _result = _service_decode(_read_oa_question_operator_answer_question_result, _payload, 1)
         return _result.value
 
@@ -12364,8 +13300,7 @@ class QuestionOperatorClient(QuestionOperator):
         _args.id = id
         _arguments = _service_encode(_write_oa_question_operator_retire_question_arguments, _args, 1)
         _service_decode(_read_oa_question_operator_retire_question_arguments, _arguments, 1)
-        _request = _service_request("abstraction.asks/operator@1", "RetireQuestion", _arguments)
-        _payload = _service_response(self._transport.exchange_frame(_request), "abstraction.asks/operator@1", "RetireQuestion")
+        _payload = _service_response(_service_exchange(self._transport, "abstraction.asks/operator@1", "RetireQuestion", _arguments), "abstraction.asks/operator@1", "RetireQuestion")
         _result = _service_decode(_read_oa_question_operator_retire_question_result, _payload, 1)
         return _result.value
 
@@ -12375,8 +13310,7 @@ class QuestionOperatorClient(QuestionOperator):
         _args.id = id
         _arguments = _service_encode(_write_oa_question_operator_read_attributed_question_arguments, _args, 1)
         _service_decode(_read_oa_question_operator_read_attributed_question_arguments, _arguments, 1)
-        _request = _service_request("abstraction.asks/operator@1", "ReadAttributedQuestion", _arguments)
-        _payload = _service_response(self._transport.exchange_frame(_request), "abstraction.asks/operator@1", "ReadAttributedQuestion")
+        _payload = _service_response(_service_exchange(self._transport, "abstraction.asks/operator@1", "ReadAttributedQuestion", _arguments), "abstraction.asks/operator@1", "ReadAttributedQuestion")
         _result = _service_decode(_read_oa_question_operator_read_attributed_question_result, _payload, 1)
         return _result.value
 
@@ -12386,8 +13320,7 @@ class QuestionOperatorClient(QuestionOperator):
         _args.id = id
         _arguments = _service_encode(_write_oa_question_operator_read_choice_details_arguments, _args, 1)
         _service_decode(_read_oa_question_operator_read_choice_details_arguments, _arguments, 1)
-        _request = _service_request("abstraction.asks/operator@1", "ReadChoiceDetails", _arguments)
-        _payload = _service_response(self._transport.exchange_frame(_request), "abstraction.asks/operator@1", "ReadChoiceDetails")
+        _payload = _service_response(_service_exchange(self._transport, "abstraction.asks/operator@1", "ReadChoiceDetails", _arguments), "abstraction.asks/operator@1", "ReadChoiceDetails")
         _result = _service_decode(_read_oa_question_operator_read_choice_details_result, _payload, 1)
         return _result.value
 
@@ -12397,8 +13330,7 @@ class QuestionOperatorClient(QuestionOperator):
         _args.id = id
         _arguments = _service_encode(_write_oa_question_operator_read_question_asker_arguments, _args, 1)
         _service_decode(_read_oa_question_operator_read_question_asker_arguments, _arguments, 1)
-        _request = _service_request("abstraction.asks/operator@1", "ReadQuestionAsker", _arguments)
-        _payload = _service_response(self._transport.exchange_frame(_request), "abstraction.asks/operator@1", "ReadQuestionAsker")
+        _payload = _service_response(_service_exchange(self._transport, "abstraction.asks/operator@1", "ReadQuestionAsker", _arguments), "abstraction.asks/operator@1", "ReadQuestionAsker")
         _result = _service_decode(_read_oa_question_operator_read_question_asker_result, _payload, 1)
         return _result.value
 
@@ -12410,8 +13342,7 @@ class QuestionOperatorClient(QuestionOperator):
         _args.option = option
         _arguments = _service_encode(_write_oa_question_operator_answer_question_if_pending_arguments, _args, 1)
         _service_decode(_read_oa_question_operator_answer_question_if_pending_arguments, _arguments, 1)
-        _request = _service_request("abstraction.asks/operator@1", "AnswerQuestionIfPending", _arguments)
-        _payload = _service_response(self._transport.exchange_frame(_request), "abstraction.asks/operator@1", "AnswerQuestionIfPending")
+        _payload = _service_response(_service_exchange(self._transport, "abstraction.asks/operator@1", "AnswerQuestionIfPending", _arguments), "abstraction.asks/operator@1", "AnswerQuestionIfPending")
         _result = _service_decode(_read_oa_question_operator_answer_question_if_pending_result, _payload, 1)
         return _result.value
 
@@ -12423,10 +13354,330 @@ class QuestionOperatorClient(QuestionOperator):
         _args.limit = limit
         _arguments = _service_encode(_write_oa_question_operator_list_answers_arguments, _args, 1)
         _service_decode(_read_oa_question_operator_list_answers_arguments, _arguments, 1)
-        _request = _service_request("abstraction.asks/operator@1", "ListAnswers", _arguments)
-        _payload = _service_response(self._transport.exchange_frame(_request), "abstraction.asks/operator@1", "ListAnswers")
+        _payload = _service_response(_service_exchange(self._transport, "abstraction.asks/operator@1", "ListAnswers", _arguments), "abstraction.asks/operator@1", "ListAnswers")
         _result = _service_decode(_read_oa_question_operator_list_answers_result, _payload, 1)
         return _result.value
+
+    def observe(self, cursor: str, wait_ms: int) -> OccurrenceChangePage:
+        _service_check("string", cursor)
+        _service_check("i64", wait_ms)
+        _args = _QuestionOperatorObserveArguments()
+        _args.cursor = cursor
+        _args.wait_ms = wait_ms
+        _arguments = _service_encode(_write_oa_question_operator_observe_arguments, _args, 1)
+        _service_decode(_read_oa_question_operator_observe_arguments, _arguments, 1)
+        _payload = _service_response(_service_exchange(self._transport, "abstraction.asks/operator@1", "Observe", _arguments), "abstraction.asks/operator@1", "Observe")
+        _result = _service_decode(_read_oa_question_operator_observe_result, _payload, 1)
+        return _result.value
+
+    def observe_pages(self, cursor: str, wait_ms: int):
+        if type(wait_ms) is not int or not 0 <= wait_ms <= 30000:
+            raise ValueError("observe wait_ms is 0..30000")
+        _observe_client = self
+        class _ObservePages:
+            def __iter__(self): return self
+            def __next__(self):
+                nonlocal cursor
+                _observe_page = _observe_client.observe(cursor, wait_ms)
+                cursor = _observe_page.next
+                return _observe_page
+        return _ObservePages()
+
+
+class QuestionOperatorDispatcher:
+    """Answers abstraction.asks/operator@1 frames with handler, an object with QuestionOperator's methods.
+
+    Every argument is decoded and validated before the handler is called.
+    A handler's ServiceError becomes the reply's code and message; any other
+    exception reads internal and is written to standard error, and a
+    result the contract refuses reads invalid_result. A handler method
+    ready() returning (bool, str), and describe_metadata() returning
+    (guarantees, capabilities), feed endpoint@1 Describe.
+    """
+
+    def __init__(self, handler):
+        self.handler = handler
+
+    def service_contract(self):
+        """The wire name serve_endpoint routes this dispatcher's frames by."""
+        return "abstraction.asks/operator@1"
+
+    def describe_service(self):
+        """(contract, ready, why) as abstraction.facade/endpoint@1 Describe lists it."""
+        ready = getattr(self.handler, "ready", None)
+        if ready is None:
+            return "abstraction.asks/operator@1", True, ""
+        ok, why = ready()
+        return "abstraction.asks/operator@1", bool(ok), "" if ok else why
+
+    def describe_service_metadata(self):
+        """The handler's optional (guarantees, capabilities) display facts."""
+        metadata = getattr(self.handler, "describe_metadata", None)
+        return metadata() if metadata is not None else ([], {})
+
+    def write_frame(self, frame):
+        request = _service_payload(frame)
+        if request.service != "abstraction.asks/operator@1":
+            raise DispatchError("unknown_service")
+        if request.method == "ReadQuestionContent":
+            raise DispatchError("wrong_mode")
+        if request.method == "ListAnswerContents":
+            raise DispatchError("wrong_mode")
+        if request.method == "ListChoices":
+            raise DispatchError("wrong_mode")
+        if request.method == "ReadChoice":
+            raise DispatchError("wrong_mode")
+        if request.method == "AnswerChoice":
+            raise DispatchError("wrong_mode")
+        if request.method == "DismissChoice":
+            raise DispatchError("wrong_mode")
+        if request.method == "ListQuestions":
+            raise DispatchError("wrong_mode")
+        if request.method == "AnswerQuestion":
+            raise DispatchError("wrong_mode")
+        if request.method == "RetireQuestion":
+            raise DispatchError("wrong_mode")
+        if request.method == "ReadAttributedQuestion":
+            raise DispatchError("wrong_mode")
+        if request.method == "ReadChoiceDetails":
+            raise DispatchError("wrong_mode")
+        if request.method == "ReadQuestionAsker":
+            raise DispatchError("wrong_mode")
+        if request.method == "AnswerQuestionIfPending":
+            raise DispatchError("wrong_mode")
+        if request.method == "ListAnswers":
+            raise DispatchError("wrong_mode")
+        if request.method == "Observe":
+            raise DispatchError("wrong_mode")
+        raise DispatchError("unknown_method")
+
+    def exchange_frame(self, frame, closed=None):
+        """Answers frame. closed, a threading.Event the receiver sets when the
+        caller's connection closes, and the frame's timeout_ms make the
+        CallContext the handler reads through call_context()."""
+        request = _service_payload(frame)
+        if request.service == "abstraction.facade/endpoint@1":
+            return _describe_endpoint(request, "", "", (self,))
+        if request.service != "abstraction.asks/operator@1":
+            return _service_reply(request, "", DispatchError("unknown_service"))
+        token = _CALL.set(_call_context(request, closed))
+        try:
+            if request.method == "ReadQuestionContent":
+                args = _service_decode(_read_oa_question_operator_read_question_content_arguments, request.arguments, 1)
+                return _service_reply(request, self._invoke_read_question_content(args))
+            if request.method == "ListAnswerContents":
+                args = _service_decode(_read_oa_question_operator_list_answer_contents_arguments, request.arguments, 1)
+                return _service_reply(request, self._invoke_list_answer_contents(args))
+            if request.method == "ListChoices":
+                args = _service_decode(_read_oa_question_operator_list_choices_arguments, request.arguments, 1)
+                return _service_reply(request, self._invoke_list_choices(args))
+            if request.method == "ReadChoice":
+                args = _service_decode(_read_oa_question_operator_read_choice_arguments, request.arguments, 1)
+                return _service_reply(request, self._invoke_read_choice(args))
+            if request.method == "AnswerChoice":
+                args = _service_decode(_read_oa_question_operator_answer_choice_arguments, request.arguments, 1)
+                return _service_reply(request, self._invoke_answer_choice(args))
+            if request.method == "DismissChoice":
+                args = _service_decode(_read_oa_question_operator_dismiss_choice_arguments, request.arguments, 1)
+                return _service_reply(request, self._invoke_dismiss_choice(args))
+            if request.method == "ListQuestions":
+                args = _service_decode(_read_oa_question_operator_list_questions_arguments, request.arguments, 1)
+                return _service_reply(request, self._invoke_list_questions(args))
+            if request.method == "AnswerQuestion":
+                args = _service_decode(_read_oa_question_operator_answer_question_arguments, request.arguments, 1)
+                return _service_reply(request, self._invoke_answer_question(args))
+            if request.method == "RetireQuestion":
+                args = _service_decode(_read_oa_question_operator_retire_question_arguments, request.arguments, 1)
+                return _service_reply(request, self._invoke_retire_question(args))
+            if request.method == "ReadAttributedQuestion":
+                args = _service_decode(_read_oa_question_operator_read_attributed_question_arguments, request.arguments, 1)
+                return _service_reply(request, self._invoke_read_attributed_question(args))
+            if request.method == "ReadChoiceDetails":
+                args = _service_decode(_read_oa_question_operator_read_choice_details_arguments, request.arguments, 1)
+                return _service_reply(request, self._invoke_read_choice_details(args))
+            if request.method == "ReadQuestionAsker":
+                args = _service_decode(_read_oa_question_operator_read_question_asker_arguments, request.arguments, 1)
+                return _service_reply(request, self._invoke_read_question_asker(args))
+            if request.method == "AnswerQuestionIfPending":
+                args = _service_decode(_read_oa_question_operator_answer_question_if_pending_arguments, request.arguments, 1)
+                return _service_reply(request, self._invoke_answer_question_if_pending(args))
+            if request.method == "ListAnswers":
+                args = _service_decode(_read_oa_question_operator_list_answers_arguments, request.arguments, 1)
+                return _service_reply(request, self._invoke_list_answers(args))
+            if request.method == "Observe":
+                args = _service_decode(_read_oa_question_operator_observe_arguments, request.arguments, 1)
+                return _service_reply(request, self._invoke_observe(args))
+            raise DispatchError("unknown_method")
+        except (ServiceError, DispatchError, Refusal) as error:
+            failure = error
+        finally:
+            _CALL.reset(token)
+        return _service_reply(request, "", failure)
+
+    def _invoke_read_question_content(self, args):
+        try:
+            result = self.handler.read_question_content(args.id)
+        except ServiceError:
+            raise
+        except Exception:
+            _handler_failed("abstraction.asks/operator@1", "ReadQuestionContent")
+            raise ServiceError("internal", "handler failed") from None
+        payload = _service_result(_QuestionOperatorReadQuestionContentResult, _write_oa_question_operator_read_question_content_result, _read_oa_question_operator_read_question_content_result, "QuestionContent", result)
+        return payload
+
+    def _invoke_list_answer_contents(self, args):
+        try:
+            result = self.handler.list_answer_contents(args.cursor, args.limit)
+        except ServiceError:
+            raise
+        except Exception:
+            _handler_failed("abstraction.asks/operator@1", "ListAnswerContents")
+            raise ServiceError("internal", "handler failed") from None
+        payload = _service_result(_QuestionOperatorListAnswerContentsResult, _write_oa_question_operator_list_answer_contents_result, _read_oa_question_operator_list_answer_contents_result, "AnswerContentPage", result)
+        return payload
+
+    def _invoke_list_choices(self, args):
+        try:
+            result = self.handler.list_choices(args.cursor, args.limit)
+        except ServiceError:
+            raise
+        except Exception:
+            _handler_failed("abstraction.asks/operator@1", "ListChoices")
+            raise ServiceError("internal", "handler failed") from None
+        payload = _service_result(_QuestionOperatorListChoicesResult, _write_oa_question_operator_list_choices_result, _read_oa_question_operator_list_choices_result, "ChoicePage", result)
+        return payload
+
+    def _invoke_read_choice(self, args):
+        try:
+            result = self.handler.read_choice(args.id)
+        except ServiceError:
+            raise
+        except Exception:
+            _handler_failed("abstraction.asks/operator@1", "ReadChoice")
+            raise ServiceError("internal", "handler failed") from None
+        payload = _service_result(_QuestionOperatorReadChoiceResult, _write_oa_question_operator_read_choice_result, _read_oa_question_operator_read_choice_result, "ChoiceRead", result)
+        return payload
+
+    def _invoke_answer_choice(self, args):
+        try:
+            result = self.handler.answer_choice(args.id, args.option, args.if_pending)
+        except ServiceError:
+            raise
+        except Exception:
+            _handler_failed("abstraction.asks/operator@1", "AnswerChoice")
+            raise ServiceError("internal", "handler failed") from None
+        payload = _service_result(_QuestionOperatorAnswerChoiceResult, _write_oa_question_operator_answer_choice_result, _read_oa_question_operator_answer_choice_result, "ChoiceDecision", result)
+        return payload
+
+    def _invoke_dismiss_choice(self, args):
+        try:
+            result = self.handler.dismiss_choice(args.id)
+        except ServiceError:
+            raise
+        except Exception:
+            _handler_failed("abstraction.asks/operator@1", "DismissChoice")
+            raise ServiceError("internal", "handler failed") from None
+        payload = _service_result(_QuestionOperatorDismissChoiceResult, _write_oa_question_operator_dismiss_choice_result, _read_oa_question_operator_dismiss_choice_result, "ChoiceDecision", result)
+        return payload
+
+    def _invoke_list_questions(self, args):
+        try:
+            result = self.handler.list_questions(args.cursor, args.limit)
+        except ServiceError:
+            raise
+        except Exception:
+            _handler_failed("abstraction.asks/operator@1", "ListQuestions")
+            raise ServiceError("internal", "handler failed") from None
+        payload = _service_result(_QuestionOperatorListQuestionsResult, _write_oa_question_operator_list_questions_result, _read_oa_question_operator_list_questions_result, "OperatorPage", result)
+        return payload
+
+    def _invoke_answer_question(self, args):
+        try:
+            result = self.handler.answer_question(args.id, args.option)
+        except ServiceError:
+            raise
+        except Exception:
+            _handler_failed("abstraction.asks/operator@1", "AnswerQuestion")
+            raise ServiceError("internal", "handler failed") from None
+        payload = _service_result(_QuestionOperatorAnswerQuestionResult, _write_oa_question_operator_answer_question_result, _read_oa_question_operator_answer_question_result, "OperatorDecision", result)
+        return payload
+
+    def _invoke_retire_question(self, args):
+        try:
+            result = self.handler.retire_question(args.id)
+        except ServiceError:
+            raise
+        except Exception:
+            _handler_failed("abstraction.asks/operator@1", "RetireQuestion")
+            raise ServiceError("internal", "handler failed") from None
+        payload = _service_result(_QuestionOperatorRetireQuestionResult, _write_oa_question_operator_retire_question_result, _read_oa_question_operator_retire_question_result, "OperatorRetirement", result)
+        return payload
+
+    def _invoke_read_attributed_question(self, args):
+        try:
+            result = self.handler.read_attributed_question(args.id)
+        except ServiceError:
+            raise
+        except Exception:
+            _handler_failed("abstraction.asks/operator@1", "ReadAttributedQuestion")
+            raise ServiceError("internal", "handler failed") from None
+        payload = _service_result(_QuestionOperatorReadAttributedQuestionResult, _write_oa_question_operator_read_attributed_question_result, _read_oa_question_operator_read_attributed_question_result, "AttributedQuestion", result)
+        return payload
+
+    def _invoke_read_choice_details(self, args):
+        try:
+            result = self.handler.read_choice_details(args.id)
+        except ServiceError:
+            raise
+        except Exception:
+            _handler_failed("abstraction.asks/operator@1", "ReadChoiceDetails")
+            raise ServiceError("internal", "handler failed") from None
+        payload = _service_result(_QuestionOperatorReadChoiceDetailsResult, _write_oa_question_operator_read_choice_details_result, _read_oa_question_operator_read_choice_details_result, "ChoiceDetails", result)
+        return payload
+
+    def _invoke_read_question_asker(self, args):
+        try:
+            result = self.handler.read_question_asker(args.id)
+        except ServiceError:
+            raise
+        except Exception:
+            _handler_failed("abstraction.asks/operator@1", "ReadQuestionAsker")
+            raise ServiceError("internal", "handler failed") from None
+        payload = _service_result(_QuestionOperatorReadQuestionAskerResult, _write_oa_question_operator_read_question_asker_result, _read_oa_question_operator_read_question_asker_result, "QuestionAsker", result)
+        return payload
+
+    def _invoke_answer_question_if_pending(self, args):
+        try:
+            result = self.handler.answer_question_if_pending(args.id, args.option)
+        except ServiceError:
+            raise
+        except Exception:
+            _handler_failed("abstraction.asks/operator@1", "AnswerQuestionIfPending")
+            raise ServiceError("internal", "handler failed") from None
+        payload = _service_result(_QuestionOperatorAnswerQuestionIfPendingResult, _write_oa_question_operator_answer_question_if_pending_result, _read_oa_question_operator_answer_question_if_pending_result, "OperatorDecision", result)
+        return payload
+
+    def _invoke_list_answers(self, args):
+        try:
+            result = self.handler.list_answers(args.cursor, args.limit)
+        except ServiceError:
+            raise
+        except Exception:
+            _handler_failed("abstraction.asks/operator@1", "ListAnswers")
+            raise ServiceError("internal", "handler failed") from None
+        payload = _service_result(_QuestionOperatorListAnswersResult, _write_oa_question_operator_list_answers_result, _read_oa_question_operator_list_answers_result, "AnswerEntryPage", result)
+        return payload
+
+    def _invoke_observe(self, args):
+        try:
+            result = self.handler.observe(args.cursor, args.wait_ms)
+        except ServiceError:
+            raise
+        except Exception:
+            _handler_failed("abstraction.asks/operator@1", "Observe")
+            raise ServiceError("internal", "handler failed") from None
+        payload = _service_result(_QuestionOperatorObserveResult, _write_oa_question_operator_observe_result, _read_oa_question_operator_observe_result, "OccurrenceChangePage", result)
+        return payload
 
 
 class ChoiceApplication:
@@ -12513,8 +13764,7 @@ class ChoiceApplicationClient(ChoiceApplication):
         _args.request = request
         _arguments = _service_encode(_write_oa_choice_application_ask_arguments, _args, 1)
         _service_decode(_read_oa_choice_application_ask_arguments, _arguments, 1)
-        _request = _service_request("abstraction.asks/application@2", "Ask", _arguments)
-        _payload = _service_response(self._transport.exchange_frame(_request), "abstraction.asks/application@2", "Ask")
+        _payload = _service_response(_service_exchange(self._transport, "abstraction.asks/application@2", "Ask", _arguments), "abstraction.asks/application@2", "Ask")
         _result = _service_decode(_read_oa_choice_application_ask_result, _payload, 1)
         return _result.value
 
@@ -12526,8 +13776,7 @@ class ChoiceApplicationClient(ChoiceApplication):
         _args.wait_ms = wait_ms
         _arguments = _service_encode(_write_oa_choice_application_observe_arguments, _args, 1)
         _service_decode(_read_oa_choice_application_observe_arguments, _arguments, 1)
-        _request = _service_request("abstraction.asks/application@2", "Observe", _arguments)
-        _payload = _service_response(self._transport.exchange_frame(_request), "abstraction.asks/application@2", "Observe")
+        _payload = _service_response(_service_exchange(self._transport, "abstraction.asks/application@2", "Observe", _arguments), "abstraction.asks/application@2", "Observe")
         _result = _service_decode(_read_oa_choice_application_observe_result, _payload, 1)
         return _result.value
 
@@ -12541,8 +13790,7 @@ class ChoiceApplicationClient(ChoiceApplication):
         _args.if_pending = if_pending
         _arguments = _service_encode(_write_oa_choice_application_answer_arguments, _args, 1)
         _service_decode(_read_oa_choice_application_answer_arguments, _arguments, 1)
-        _request = _service_request("abstraction.asks/application@2", "Answer", _arguments)
-        _payload = _service_response(self._transport.exchange_frame(_request), "abstraction.asks/application@2", "Answer")
+        _payload = _service_response(_service_exchange(self._transport, "abstraction.asks/application@2", "Answer", _arguments), "abstraction.asks/application@2", "Answer")
         _result = _service_decode(_read_oa_choice_application_answer_result, _payload, 1)
         return _result.value
 
@@ -12552,8 +13800,7 @@ class ChoiceApplicationClient(ChoiceApplication):
         _args.request_ref = request_ref
         _arguments = _service_encode(_write_oa_choice_application_dismiss_arguments, _args, 1)
         _service_decode(_read_oa_choice_application_dismiss_arguments, _arguments, 1)
-        _request = _service_request("abstraction.asks/application@2", "Dismiss", _arguments)
-        _payload = _service_response(self._transport.exchange_frame(_request), "abstraction.asks/application@2", "Dismiss")
+        _payload = _service_response(_service_exchange(self._transport, "abstraction.asks/application@2", "Dismiss", _arguments), "abstraction.asks/application@2", "Dismiss")
         _result = _service_decode(_read_oa_choice_application_dismiss_result, _payload, 1)
         return _result.value
 
@@ -12565,8 +13812,7 @@ class ChoiceApplicationClient(ChoiceApplication):
         _args.assistant_options = assistant_options
         _arguments = _service_encode(_write_oa_choice_application_share_choice_arguments, _args, 1)
         _service_decode(_read_oa_choice_application_share_choice_arguments, _arguments, 1)
-        _request = _service_request("abstraction.asks/application@2", "ShareChoice", _arguments)
-        _payload = _service_response(self._transport.exchange_frame(_request), "abstraction.asks/application@2", "ShareChoice")
+        _payload = _service_response(_service_exchange(self._transport, "abstraction.asks/application@2", "ShareChoice", _arguments), "abstraction.asks/application@2", "ShareChoice")
         _result = _service_decode(_read_oa_choice_application_share_choice_result, _payload, 1)
         return _result.value
 
@@ -12578,10 +13824,161 @@ class ChoiceApplicationClient(ChoiceApplication):
         _args.answer = answer
         _arguments = _service_encode(_write_oa_choice_application_acknowledge_arguments, _args, 1)
         _service_decode(_read_oa_choice_application_acknowledge_arguments, _arguments, 1)
-        _request = _service_request("abstraction.asks/application@2", "Acknowledge", _arguments)
-        _payload = _service_response(self._transport.exchange_frame(_request), "abstraction.asks/application@2", "Acknowledge")
+        _payload = _service_response(_service_exchange(self._transport, "abstraction.asks/application@2", "Acknowledge", _arguments), "abstraction.asks/application@2", "Acknowledge")
         _result = _service_decode(_read_oa_choice_application_acknowledge_result, _payload, 1)
         return _result.value
+
+
+class ChoiceApplicationDispatcher:
+    """Answers abstraction.asks/application@2 frames with handler, an object with ChoiceApplication's methods.
+
+    Every argument is decoded and validated before the handler is called.
+    A handler's ServiceError becomes the reply's code and message; any other
+    exception reads internal and is written to standard error, and a
+    result the contract refuses reads invalid_result. A handler method
+    ready() returning (bool, str), and describe_metadata() returning
+    (guarantees, capabilities), feed endpoint@1 Describe.
+    """
+
+    def __init__(self, handler):
+        self.handler = handler
+
+    def service_contract(self):
+        """The wire name serve_endpoint routes this dispatcher's frames by."""
+        return "abstraction.asks/application@2"
+
+    def describe_service(self):
+        """(contract, ready, why) as abstraction.facade/endpoint@1 Describe lists it."""
+        ready = getattr(self.handler, "ready", None)
+        if ready is None:
+            return "abstraction.asks/application@2", True, ""
+        ok, why = ready()
+        return "abstraction.asks/application@2", bool(ok), "" if ok else why
+
+    def describe_service_metadata(self):
+        """The handler's optional (guarantees, capabilities) display facts."""
+        metadata = getattr(self.handler, "describe_metadata", None)
+        return metadata() if metadata is not None else ([], {})
+
+    def write_frame(self, frame):
+        request = _service_payload(frame)
+        if request.service != "abstraction.asks/application@2":
+            raise DispatchError("unknown_service")
+        if request.method == "Ask":
+            raise DispatchError("wrong_mode")
+        if request.method == "Observe":
+            raise DispatchError("wrong_mode")
+        if request.method == "Answer":
+            raise DispatchError("wrong_mode")
+        if request.method == "Dismiss":
+            raise DispatchError("wrong_mode")
+        if request.method == "ShareChoice":
+            raise DispatchError("wrong_mode")
+        if request.method == "Acknowledge":
+            raise DispatchError("wrong_mode")
+        raise DispatchError("unknown_method")
+
+    def exchange_frame(self, frame, closed=None):
+        """Answers frame. closed, a threading.Event the receiver sets when the
+        caller's connection closes, and the frame's timeout_ms make the
+        CallContext the handler reads through call_context()."""
+        request = _service_payload(frame)
+        if request.service == "abstraction.facade/endpoint@1":
+            return _describe_endpoint(request, "", "", (self,))
+        if request.service != "abstraction.asks/application@2":
+            return _service_reply(request, "", DispatchError("unknown_service"))
+        token = _CALL.set(_call_context(request, closed))
+        try:
+            if request.method == "Ask":
+                args = _service_decode(_read_oa_choice_application_ask_arguments, request.arguments, 1)
+                return _service_reply(request, self._invoke_ask(args))
+            if request.method == "Observe":
+                args = _service_decode(_read_oa_choice_application_observe_arguments, request.arguments, 1)
+                return _service_reply(request, self._invoke_observe(args))
+            if request.method == "Answer":
+                args = _service_decode(_read_oa_choice_application_answer_arguments, request.arguments, 1)
+                return _service_reply(request, self._invoke_answer(args))
+            if request.method == "Dismiss":
+                args = _service_decode(_read_oa_choice_application_dismiss_arguments, request.arguments, 1)
+                return _service_reply(request, self._invoke_dismiss(args))
+            if request.method == "ShareChoice":
+                args = _service_decode(_read_oa_choice_application_share_choice_arguments, request.arguments, 1)
+                return _service_reply(request, self._invoke_share_choice(args))
+            if request.method == "Acknowledge":
+                args = _service_decode(_read_oa_choice_application_acknowledge_arguments, request.arguments, 1)
+                return _service_reply(request, self._invoke_acknowledge(args))
+            raise DispatchError("unknown_method")
+        except (ServiceError, DispatchError, Refusal) as error:
+            failure = error
+        finally:
+            _CALL.reset(token)
+        return _service_reply(request, "", failure)
+
+    def _invoke_ask(self, args):
+        try:
+            result = self.handler.ask(args.request)
+        except ServiceError:
+            raise
+        except Exception:
+            _handler_failed("abstraction.asks/application@2", "Ask")
+            raise ServiceError("internal", "handler failed") from None
+        payload = _service_result(_ChoiceApplicationAskResult, _write_oa_choice_application_ask_result, _read_oa_choice_application_ask_result, "ChoiceObservation", result)
+        return payload
+
+    def _invoke_observe(self, args):
+        try:
+            result = self.handler.observe(args.request_ref, args.wait_ms)
+        except ServiceError:
+            raise
+        except Exception:
+            _handler_failed("abstraction.asks/application@2", "Observe")
+            raise ServiceError("internal", "handler failed") from None
+        payload = _service_result(_ChoiceApplicationObserveResult, _write_oa_choice_application_observe_result, _read_oa_choice_application_observe_result, "ChoiceObservation", result)
+        return payload
+
+    def _invoke_answer(self, args):
+        try:
+            result = self.handler.answer(args.request_ref, args.option, args.if_pending)
+        except ServiceError:
+            raise
+        except Exception:
+            _handler_failed("abstraction.asks/application@2", "Answer")
+            raise ServiceError("internal", "handler failed") from None
+        payload = _service_result(_ChoiceApplicationAnswerResult, _write_oa_choice_application_answer_result, _read_oa_choice_application_answer_result, "ChoiceDecision", result)
+        return payload
+
+    def _invoke_dismiss(self, args):
+        try:
+            result = self.handler.dismiss(args.request_ref)
+        except ServiceError:
+            raise
+        except Exception:
+            _handler_failed("abstraction.asks/application@2", "Dismiss")
+            raise ServiceError("internal", "handler failed") from None
+        payload = _service_result(_ChoiceApplicationDismissResult, _write_oa_choice_application_dismiss_result, _read_oa_choice_application_dismiss_result, "ChoiceDecision", result)
+        return payload
+
+    def _invoke_share_choice(self, args):
+        try:
+            result = self.handler.share_choice(args.request, args.assistant_options)
+        except ServiceError:
+            raise
+        except Exception:
+            _handler_failed("abstraction.asks/application@2", "ShareChoice")
+            raise ServiceError("internal", "handler failed") from None
+        payload = _service_result(_ChoiceApplicationShareChoiceResult, _write_oa_choice_application_share_choice_result, _read_oa_choice_application_share_choice_result, "ChoiceObservation", result)
+        return payload
+
+    def _invoke_acknowledge(self, args):
+        try:
+            result = self.handler.acknowledge(args.request_ref, args.answer)
+        except ServiceError:
+            raise
+        except Exception:
+            _handler_failed("abstraction.asks/application@2", "Acknowledge")
+            raise ServiceError("internal", "handler failed") from None
+        payload = _service_result(_ChoiceApplicationAcknowledgeResult, _write_oa_choice_application_acknowledge_result, _read_oa_choice_application_acknowledge_result, "ChoiceAcknowledgement", result)
+        return payload
 
 
 class QuestionResponder:
@@ -12666,8 +14063,7 @@ class QuestionResponderClient(QuestionResponder):
         _args.limit = limit
         _arguments = _service_encode(_write_oa_question_responder_list_answerable_arguments, _args, 1)
         _service_decode(_read_oa_question_responder_list_answerable_arguments, _arguments, 1)
-        _request = _service_request("abstraction.asks/responder@1", "ListAnswerable", _arguments)
-        _payload = _service_response(self._transport.exchange_frame(_request), "abstraction.asks/responder@1", "ListAnswerable")
+        _payload = _service_response(_service_exchange(self._transport, "abstraction.asks/responder@1", "ListAnswerable", _arguments), "abstraction.asks/responder@1", "ListAnswerable")
         _result = _service_decode(_read_oa_question_responder_list_answerable_result, _payload, 1)
         return _result.value
 
@@ -12679,8 +14075,7 @@ class QuestionResponderClient(QuestionResponder):
         _args.option = option
         _arguments = _service_encode(_write_oa_question_responder_answer_arguments, _args, 1)
         _service_decode(_read_oa_question_responder_answer_arguments, _arguments, 1)
-        _request = _service_request("abstraction.asks/responder@1", "Answer", _arguments)
-        _payload = _service_response(self._transport.exchange_frame(_request), "abstraction.asks/responder@1", "Answer")
+        _payload = _service_response(_service_exchange(self._transport, "abstraction.asks/responder@1", "Answer", _arguments), "abstraction.asks/responder@1", "Answer")
         _result = _service_decode(_read_oa_question_responder_answer_result, _payload, 1)
         return _result.value
 
@@ -12692,8 +14087,7 @@ class QuestionResponderClient(QuestionResponder):
         _args.limit = limit
         _arguments = _service_encode(_write_oa_question_responder_list_choices_arguments, _args, 1)
         _service_decode(_read_oa_question_responder_list_choices_arguments, _arguments, 1)
-        _request = _service_request("abstraction.asks/responder@1", "ListChoices", _arguments)
-        _payload = _service_response(self._transport.exchange_frame(_request), "abstraction.asks/responder@1", "ListChoices")
+        _payload = _service_response(_service_exchange(self._transport, "abstraction.asks/responder@1", "ListChoices", _arguments), "abstraction.asks/responder@1", "ListChoices")
         _result = _service_decode(_read_oa_question_responder_list_choices_result, _payload, 1)
         return _result.value
 
@@ -12701,8 +14095,7 @@ class QuestionResponderClient(QuestionResponder):
         _args = _QuestionResponderRequestAnsweringArguments()
         _arguments = _service_encode(_write_oa_question_responder_request_answering_arguments, _args, 1)
         _service_decode(_read_oa_question_responder_request_answering_arguments, _arguments, 1)
-        _request = _service_request("abstraction.asks/responder@1", "RequestAnswering", _arguments)
-        _payload = _service_response(self._transport.exchange_frame(_request), "abstraction.asks/responder@1", "RequestAnswering")
+        _payload = _service_response(_service_exchange(self._transport, "abstraction.asks/responder@1", "RequestAnswering", _arguments), "abstraction.asks/responder@1", "RequestAnswering")
         _result = _service_decode(_read_oa_question_responder_request_answering_result, _payload, 1)
         return _result.value
 
@@ -12714,10 +14107,145 @@ class QuestionResponderClient(QuestionResponder):
         _args.option = option
         _arguments = _service_encode(_write_oa_question_responder_answer_choice_arguments, _args, 1)
         _service_decode(_read_oa_question_responder_answer_choice_arguments, _arguments, 1)
-        _request = _service_request("abstraction.asks/responder@1", "AnswerChoice", _arguments)
-        _payload = _service_response(self._transport.exchange_frame(_request), "abstraction.asks/responder@1", "AnswerChoice")
+        _payload = _service_response(_service_exchange(self._transport, "abstraction.asks/responder@1", "AnswerChoice", _arguments), "abstraction.asks/responder@1", "AnswerChoice")
         _result = _service_decode(_read_oa_question_responder_answer_choice_result, _payload, 1)
         return _result.value
+
+
+class QuestionResponderDispatcher:
+    """Answers abstraction.asks/responder@1 frames with handler, an object with QuestionResponder's methods.
+
+    Every argument is decoded and validated before the handler is called.
+    A handler's ServiceError becomes the reply's code and message; any other
+    exception reads internal and is written to standard error, and a
+    result the contract refuses reads invalid_result. A handler method
+    ready() returning (bool, str), and describe_metadata() returning
+    (guarantees, capabilities), feed endpoint@1 Describe.
+    """
+
+    def __init__(self, handler):
+        self.handler = handler
+
+    def service_contract(self):
+        """The wire name serve_endpoint routes this dispatcher's frames by."""
+        return "abstraction.asks/responder@1"
+
+    def describe_service(self):
+        """(contract, ready, why) as abstraction.facade/endpoint@1 Describe lists it."""
+        ready = getattr(self.handler, "ready", None)
+        if ready is None:
+            return "abstraction.asks/responder@1", True, ""
+        ok, why = ready()
+        return "abstraction.asks/responder@1", bool(ok), "" if ok else why
+
+    def describe_service_metadata(self):
+        """The handler's optional (guarantees, capabilities) display facts."""
+        metadata = getattr(self.handler, "describe_metadata", None)
+        return metadata() if metadata is not None else ([], {})
+
+    def write_frame(self, frame):
+        request = _service_payload(frame)
+        if request.service != "abstraction.asks/responder@1":
+            raise DispatchError("unknown_service")
+        if request.method == "ListAnswerable":
+            raise DispatchError("wrong_mode")
+        if request.method == "Answer":
+            raise DispatchError("wrong_mode")
+        if request.method == "ListChoices":
+            raise DispatchError("wrong_mode")
+        if request.method == "RequestAnswering":
+            raise DispatchError("wrong_mode")
+        if request.method == "AnswerChoice":
+            raise DispatchError("wrong_mode")
+        raise DispatchError("unknown_method")
+
+    def exchange_frame(self, frame, closed=None):
+        """Answers frame. closed, a threading.Event the receiver sets when the
+        caller's connection closes, and the frame's timeout_ms make the
+        CallContext the handler reads through call_context()."""
+        request = _service_payload(frame)
+        if request.service == "abstraction.facade/endpoint@1":
+            return _describe_endpoint(request, "", "", (self,))
+        if request.service != "abstraction.asks/responder@1":
+            return _service_reply(request, "", DispatchError("unknown_service"))
+        token = _CALL.set(_call_context(request, closed))
+        try:
+            if request.method == "ListAnswerable":
+                args = _service_decode(_read_oa_question_responder_list_answerable_arguments, request.arguments, 1)
+                return _service_reply(request, self._invoke_list_answerable(args))
+            if request.method == "Answer":
+                args = _service_decode(_read_oa_question_responder_answer_arguments, request.arguments, 1)
+                return _service_reply(request, self._invoke_answer(args))
+            if request.method == "ListChoices":
+                args = _service_decode(_read_oa_question_responder_list_choices_arguments, request.arguments, 1)
+                return _service_reply(request, self._invoke_list_choices(args))
+            if request.method == "RequestAnswering":
+                args = _service_decode(_read_oa_question_responder_request_answering_arguments, request.arguments, 1)
+                return _service_reply(request, self._invoke_request_answering(args))
+            if request.method == "AnswerChoice":
+                args = _service_decode(_read_oa_question_responder_answer_choice_arguments, request.arguments, 1)
+                return _service_reply(request, self._invoke_answer_choice(args))
+            raise DispatchError("unknown_method")
+        except (ServiceError, DispatchError, Refusal) as error:
+            failure = error
+        finally:
+            _CALL.reset(token)
+        return _service_reply(request, "", failure)
+
+    def _invoke_list_answerable(self, args):
+        try:
+            result = self.handler.list_answerable(args.cursor, args.limit)
+        except ServiceError:
+            raise
+        except Exception:
+            _handler_failed("abstraction.asks/responder@1", "ListAnswerable")
+            raise ServiceError("internal", "handler failed") from None
+        payload = _service_result(_QuestionResponderListAnswerableResult, _write_oa_question_responder_list_answerable_result, _read_oa_question_responder_list_answerable_result, "OperatorPage", result)
+        return payload
+
+    def _invoke_answer(self, args):
+        try:
+            result = self.handler.answer(args.id, args.option)
+        except ServiceError:
+            raise
+        except Exception:
+            _handler_failed("abstraction.asks/responder@1", "Answer")
+            raise ServiceError("internal", "handler failed") from None
+        payload = _service_result(_QuestionResponderAnswerResult, _write_oa_question_responder_answer_result, _read_oa_question_responder_answer_result, "ResponderDecision", result)
+        return payload
+
+    def _invoke_list_choices(self, args):
+        try:
+            result = self.handler.list_choices(args.cursor, args.limit)
+        except ServiceError:
+            raise
+        except Exception:
+            _handler_failed("abstraction.asks/responder@1", "ListChoices")
+            raise ServiceError("internal", "handler failed") from None
+        payload = _service_result(_QuestionResponderListChoicesResult, _write_oa_question_responder_list_choices_result, _read_oa_question_responder_list_choices_result, "AnswerableChoicePage", result)
+        return payload
+
+    def _invoke_request_answering(self, args):
+        try:
+            result = self.handler.request_answering()
+        except ServiceError:
+            raise
+        except Exception:
+            _handler_failed("abstraction.asks/responder@1", "RequestAnswering")
+            raise ServiceError("internal", "handler failed") from None
+        payload = _service_result(_QuestionResponderRequestAnsweringResult, _write_oa_question_responder_request_answering_result, _read_oa_question_responder_request_answering_result, "OAImported3", result)
+        return payload
+
+    def _invoke_answer_choice(self, args):
+        try:
+            result = self.handler.answer_choice(args.id, args.option)
+        except ServiceError:
+            raise
+        except Exception:
+            _handler_failed("abstraction.asks/responder@1", "AnswerChoice")
+            raise ServiceError("internal", "handler failed") from None
+        payload = _service_result(_QuestionResponderAnswerChoiceResult, _write_oa_question_responder_answer_choice_result, _read_oa_question_responder_answer_choice_result, "ChoiceDecision", result)
+        return payload
 
 
 class PermissionApplication:
@@ -12758,8 +14286,7 @@ class PermissionApplicationClient(PermissionApplication):
         _args.request = request
         _arguments = _service_encode(_write_oa_permission_application_request_arguments, _args, 1)
         _service_decode(_read_oa_permission_application_request_arguments, _arguments, 1)
-        _request = _service_request("abstraction.asks/permission@1", "Request", _arguments)
-        _payload = _service_response(self._transport.exchange_frame(_request), "abstraction.asks/permission@1", "Request")
+        _payload = _service_response(_service_exchange(self._transport, "abstraction.asks/permission@1", "Request", _arguments), "abstraction.asks/permission@1", "Request")
         _result = _service_decode(_read_oa_permission_application_request_result, _payload, 1)
         if (_result.value.outcome == "pending" or _result.value.outcome == "answered") != (_result.value.answer is not None):
             raise ServiceError("invalid_result", "")
@@ -12773,8 +14300,7 @@ class PermissionApplicationClient(PermissionApplication):
         _args.wait_ms = wait_ms
         _arguments = _service_encode(_write_oa_permission_application_observe_arguments, _args, 1)
         _service_decode(_read_oa_permission_application_observe_arguments, _arguments, 1)
-        _request = _service_request("abstraction.asks/permission@1", "Observe", _arguments)
-        _payload = _service_response(self._transport.exchange_frame(_request), "abstraction.asks/permission@1", "Observe")
+        _payload = _service_response(_service_exchange(self._transport, "abstraction.asks/permission@1", "Observe", _arguments), "abstraction.asks/permission@1", "Observe")
         _result = _service_decode(_read_oa_permission_application_observe_result, _payload, 1)
         if (_result.value.outcome == "pending" or _result.value.outcome == "answered") != (_result.value.answer is not None):
             raise ServiceError("invalid_result", "")
@@ -12788,10 +14314,117 @@ class PermissionApplicationClient(PermissionApplication):
         _args.wait_ms = wait_ms
         _arguments = _service_encode(_write_oa_permission_application_observe_question_arguments, _args, 1)
         _service_decode(_read_oa_permission_application_observe_question_arguments, _arguments, 1)
-        _request = _service_request("abstraction.asks/permission@1", "ObserveQuestion", _arguments)
-        _payload = _service_response(self._transport.exchange_frame(_request), "abstraction.asks/permission@1", "ObserveQuestion")
+        _payload = _service_response(_service_exchange(self._transport, "abstraction.asks/permission@1", "ObserveQuestion", _arguments), "abstraction.asks/permission@1", "ObserveQuestion")
         _result = _service_decode(_read_oa_permission_application_observe_question_result, _payload, 1)
         return _result.value
+
+
+class PermissionApplicationDispatcher:
+    """Answers abstraction.asks/permission@1 frames with handler, an object with PermissionApplication's methods.
+
+    Every argument is decoded and validated before the handler is called.
+    A handler's ServiceError becomes the reply's code and message; any other
+    exception reads internal and is written to standard error, and a
+    result the contract refuses reads invalid_result. A handler method
+    ready() returning (bool, str), and describe_metadata() returning
+    (guarantees, capabilities), feed endpoint@1 Describe.
+    """
+
+    def __init__(self, handler):
+        self.handler = handler
+
+    def service_contract(self):
+        """The wire name serve_endpoint routes this dispatcher's frames by."""
+        return "abstraction.asks/permission@1"
+
+    def describe_service(self):
+        """(contract, ready, why) as abstraction.facade/endpoint@1 Describe lists it."""
+        ready = getattr(self.handler, "ready", None)
+        if ready is None:
+            return "abstraction.asks/permission@1", True, ""
+        ok, why = ready()
+        return "abstraction.asks/permission@1", bool(ok), "" if ok else why
+
+    def describe_service_metadata(self):
+        """The handler's optional (guarantees, capabilities) display facts."""
+        metadata = getattr(self.handler, "describe_metadata", None)
+        return metadata() if metadata is not None else ([], {})
+
+    def write_frame(self, frame):
+        request = _service_payload(frame)
+        if request.service != "abstraction.asks/permission@1":
+            raise DispatchError("unknown_service")
+        if request.method == "Request":
+            raise DispatchError("wrong_mode")
+        if request.method == "Observe":
+            raise DispatchError("wrong_mode")
+        if request.method == "ObserveQuestion":
+            raise DispatchError("wrong_mode")
+        raise DispatchError("unknown_method")
+
+    def exchange_frame(self, frame, closed=None):
+        """Answers frame. closed, a threading.Event the receiver sets when the
+        caller's connection closes, and the frame's timeout_ms make the
+        CallContext the handler reads through call_context()."""
+        request = _service_payload(frame)
+        if request.service == "abstraction.facade/endpoint@1":
+            return _describe_endpoint(request, "", "", (self,))
+        if request.service != "abstraction.asks/permission@1":
+            return _service_reply(request, "", DispatchError("unknown_service"))
+        token = _CALL.set(_call_context(request, closed))
+        try:
+            if request.method == "Request":
+                args = _service_decode(_read_oa_permission_application_request_arguments, request.arguments, 1)
+                return _service_reply(request, self._invoke_request(args))
+            if request.method == "Observe":
+                args = _service_decode(_read_oa_permission_application_observe_arguments, request.arguments, 1)
+                return _service_reply(request, self._invoke_observe(args))
+            if request.method == "ObserveQuestion":
+                args = _service_decode(_read_oa_permission_application_observe_question_arguments, request.arguments, 1)
+                return _service_reply(request, self._invoke_observe_question(args))
+            raise DispatchError("unknown_method")
+        except (ServiceError, DispatchError, Refusal) as error:
+            failure = error
+        finally:
+            _CALL.reset(token)
+        return _service_reply(request, "", failure)
+
+    def _invoke_request(self, args):
+        try:
+            result = self.handler.request(args.request)
+        except ServiceError:
+            raise
+        except Exception:
+            _handler_failed("abstraction.asks/permission@1", "Request")
+            raise ServiceError("internal", "handler failed") from None
+        payload = _service_result(_PermissionApplicationRequestResult, _write_oa_permission_application_request_result, _read_oa_permission_application_request_result, "PermissionObservation", result)
+        if (result.outcome == "pending" or result.outcome == "answered") != (result.answer is not None):
+            raise ServiceError("invalid_result", "")
+        return payload
+
+    def _invoke_observe(self, args):
+        try:
+            result = self.handler.observe(args.request_key, args.wait_ms)
+        except ServiceError:
+            raise
+        except Exception:
+            _handler_failed("abstraction.asks/permission@1", "Observe")
+            raise ServiceError("internal", "handler failed") from None
+        payload = _service_result(_PermissionApplicationObserveResult, _write_oa_permission_application_observe_result, _read_oa_permission_application_observe_result, "PermissionObservation", result)
+        if (result.outcome == "pending" or result.outcome == "answered") != (result.answer is not None):
+            raise ServiceError("invalid_result", "")
+        return payload
+
+    def _invoke_observe_question(self, args):
+        try:
+            result = self.handler.observe_question(args.id, args.wait_ms)
+        except ServiceError:
+            raise
+        except Exception:
+            _handler_failed("abstraction.asks/permission@1", "ObserveQuestion")
+            raise ServiceError("internal", "handler failed") from None
+        payload = _service_result(_PermissionApplicationObserveQuestionResult, _write_oa_permission_application_observe_question_result, _read_oa_permission_application_observe_question_result, "PendingQuestion", result)
+        return payload
 
 
 class PermissionOperator:
@@ -12824,8 +14457,7 @@ class PermissionOperatorClient(PermissionOperator):
         _args.limit = limit
         _arguments = _service_encode(_write_oa_permission_operator_list_permissions_arguments, _args, 1)
         _service_decode(_read_oa_permission_operator_list_permissions_arguments, _arguments, 1)
-        _request = _service_request("abstraction.asks/permission-operator@1", "ListPermissions", _arguments)
-        _payload = _service_response(self._transport.exchange_frame(_request), "abstraction.asks/permission-operator@1", "ListPermissions")
+        _payload = _service_response(_service_exchange(self._transport, "abstraction.asks/permission-operator@1", "ListPermissions", _arguments), "abstraction.asks/permission-operator@1", "ListPermissions")
         _result = _service_decode(_read_oa_permission_operator_list_permissions_result, _payload, 1)
         return _result.value
 
@@ -12835,8 +14467,7 @@ class PermissionOperatorClient(PermissionOperator):
         _args.id = id
         _arguments = _service_encode(_write_oa_permission_operator_read_permission_details_arguments, _args, 1)
         _service_decode(_read_oa_permission_operator_read_permission_details_arguments, _arguments, 1)
-        _request = _service_request("abstraction.asks/permission-operator@1", "ReadPermissionDetails", _arguments)
-        _payload = _service_response(self._transport.exchange_frame(_request), "abstraction.asks/permission-operator@1", "ReadPermissionDetails")
+        _payload = _service_response(_service_exchange(self._transport, "abstraction.asks/permission-operator@1", "ReadPermissionDetails", _arguments), "abstraction.asks/permission-operator@1", "ReadPermissionDetails")
         _result = _service_decode(_read_oa_permission_operator_read_permission_details_result, _payload, 1)
         return _result.value
 
@@ -12848,10 +14479,113 @@ class PermissionOperatorClient(PermissionOperator):
         _args.option = option
         _arguments = _service_encode(_write_oa_permission_operator_answer_permission_if_pending_arguments, _args, 1)
         _service_decode(_read_oa_permission_operator_answer_permission_if_pending_arguments, _arguments, 1)
-        _request = _service_request("abstraction.asks/permission-operator@1", "AnswerPermissionIfPending", _arguments)
-        _payload = _service_response(self._transport.exchange_frame(_request), "abstraction.asks/permission-operator@1", "AnswerPermissionIfPending")
+        _payload = _service_response(_service_exchange(self._transport, "abstraction.asks/permission-operator@1", "AnswerPermissionIfPending", _arguments), "abstraction.asks/permission-operator@1", "AnswerPermissionIfPending")
         _result = _service_decode(_read_oa_permission_operator_answer_permission_if_pending_result, _payload, 1)
         return _result.value
+
+
+class PermissionOperatorDispatcher:
+    """Answers abstraction.asks/permission-operator@1 frames with handler, an object with PermissionOperator's methods.
+
+    Every argument is decoded and validated before the handler is called.
+    A handler's ServiceError becomes the reply's code and message; any other
+    exception reads internal and is written to standard error, and a
+    result the contract refuses reads invalid_result. A handler method
+    ready() returning (bool, str), and describe_metadata() returning
+    (guarantees, capabilities), feed endpoint@1 Describe.
+    """
+
+    def __init__(self, handler):
+        self.handler = handler
+
+    def service_contract(self):
+        """The wire name serve_endpoint routes this dispatcher's frames by."""
+        return "abstraction.asks/permission-operator@1"
+
+    def describe_service(self):
+        """(contract, ready, why) as abstraction.facade/endpoint@1 Describe lists it."""
+        ready = getattr(self.handler, "ready", None)
+        if ready is None:
+            return "abstraction.asks/permission-operator@1", True, ""
+        ok, why = ready()
+        return "abstraction.asks/permission-operator@1", bool(ok), "" if ok else why
+
+    def describe_service_metadata(self):
+        """The handler's optional (guarantees, capabilities) display facts."""
+        metadata = getattr(self.handler, "describe_metadata", None)
+        return metadata() if metadata is not None else ([], {})
+
+    def write_frame(self, frame):
+        request = _service_payload(frame)
+        if request.service != "abstraction.asks/permission-operator@1":
+            raise DispatchError("unknown_service")
+        if request.method == "ListPermissions":
+            raise DispatchError("wrong_mode")
+        if request.method == "ReadPermissionDetails":
+            raise DispatchError("wrong_mode")
+        if request.method == "AnswerPermissionIfPending":
+            raise DispatchError("wrong_mode")
+        raise DispatchError("unknown_method")
+
+    def exchange_frame(self, frame, closed=None):
+        """Answers frame. closed, a threading.Event the receiver sets when the
+        caller's connection closes, and the frame's timeout_ms make the
+        CallContext the handler reads through call_context()."""
+        request = _service_payload(frame)
+        if request.service == "abstraction.facade/endpoint@1":
+            return _describe_endpoint(request, "", "", (self,))
+        if request.service != "abstraction.asks/permission-operator@1":
+            return _service_reply(request, "", DispatchError("unknown_service"))
+        token = _CALL.set(_call_context(request, closed))
+        try:
+            if request.method == "ListPermissions":
+                args = _service_decode(_read_oa_permission_operator_list_permissions_arguments, request.arguments, 1)
+                return _service_reply(request, self._invoke_list_permissions(args))
+            if request.method == "ReadPermissionDetails":
+                args = _service_decode(_read_oa_permission_operator_read_permission_details_arguments, request.arguments, 1)
+                return _service_reply(request, self._invoke_read_permission_details(args))
+            if request.method == "AnswerPermissionIfPending":
+                args = _service_decode(_read_oa_permission_operator_answer_permission_if_pending_arguments, request.arguments, 1)
+                return _service_reply(request, self._invoke_answer_permission_if_pending(args))
+            raise DispatchError("unknown_method")
+        except (ServiceError, DispatchError, Refusal) as error:
+            failure = error
+        finally:
+            _CALL.reset(token)
+        return _service_reply(request, "", failure)
+
+    def _invoke_list_permissions(self, args):
+        try:
+            result = self.handler.list_permissions(args.cursor, args.limit)
+        except ServiceError:
+            raise
+        except Exception:
+            _handler_failed("abstraction.asks/permission-operator@1", "ListPermissions")
+            raise ServiceError("internal", "handler failed") from None
+        payload = _service_result(_PermissionOperatorListPermissionsResult, _write_oa_permission_operator_list_permissions_result, _read_oa_permission_operator_list_permissions_result, "OperatorPage", result)
+        return payload
+
+    def _invoke_read_permission_details(self, args):
+        try:
+            result = self.handler.read_permission_details(args.id)
+        except ServiceError:
+            raise
+        except Exception:
+            _handler_failed("abstraction.asks/permission-operator@1", "ReadPermissionDetails")
+            raise ServiceError("internal", "handler failed") from None
+        payload = _service_result(_PermissionOperatorReadPermissionDetailsResult, _write_oa_permission_operator_read_permission_details_result, _read_oa_permission_operator_read_permission_details_result, "TypedPermissionDetails", result)
+        return payload
+
+    def _invoke_answer_permission_if_pending(self, args):
+        try:
+            result = self.handler.answer_permission_if_pending(args.id, args.option)
+        except ServiceError:
+            raise
+        except Exception:
+            _handler_failed("abstraction.asks/permission-operator@1", "AnswerPermissionIfPending")
+            raise ServiceError("internal", "handler failed") from None
+        payload = _service_result(_PermissionOperatorAnswerPermissionIfPendingResult, _write_oa_permission_operator_answer_permission_if_pending_result, _read_oa_permission_operator_answer_permission_if_pending_result, "OperatorDecision", result)
+        return payload
 
 
 class NotificationApplication:
@@ -12901,8 +14635,7 @@ class NotificationApplicationClient(NotificationApplication):
         _args.request = request
         _arguments = _service_encode(_write_oa_notification_application_post_arguments, _args, 1)
         _service_decode(_read_oa_notification_application_post_arguments, _arguments, 1)
-        _request = _service_request("abstraction.asks/notification@1", "Post", _arguments)
-        _payload = _service_response(self._transport.exchange_frame(_request), "abstraction.asks/notification@1", "Post")
+        _payload = _service_response(_service_exchange(self._transport, "abstraction.asks/notification@1", "Post", _arguments), "abstraction.asks/notification@1", "Post")
         _result = _service_decode(_read_oa_notification_application_post_result, _payload, 1)
         return _result.value
 
@@ -12914,8 +14647,7 @@ class NotificationApplicationClient(NotificationApplication):
         _args.wait_ms = wait_ms
         _arguments = _service_encode(_write_oa_notification_application_observe_arguments, _args, 1)
         _service_decode(_read_oa_notification_application_observe_arguments, _arguments, 1)
-        _request = _service_request("abstraction.asks/notification@1", "Observe", _arguments)
-        _payload = _service_response(self._transport.exchange_frame(_request), "abstraction.asks/notification@1", "Observe")
+        _payload = _service_response(_service_exchange(self._transport, "abstraction.asks/notification@1", "Observe", _arguments), "abstraction.asks/notification@1", "Observe")
         _result = _service_decode(_read_oa_notification_application_observe_result, _payload, 1)
         return _result.value
 
@@ -12925,8 +14657,7 @@ class NotificationApplicationClient(NotificationApplication):
         _args.request_ref = request_ref
         _arguments = _service_encode(_write_oa_notification_application_withdraw_arguments, _args, 1)
         _service_decode(_read_oa_notification_application_withdraw_arguments, _arguments, 1)
-        _request = _service_request("abstraction.asks/notification@1", "Withdraw", _arguments)
-        _payload = _service_response(self._transport.exchange_frame(_request), "abstraction.asks/notification@1", "Withdraw")
+        _payload = _service_response(_service_exchange(self._transport, "abstraction.asks/notification@1", "Withdraw", _arguments), "abstraction.asks/notification@1", "Withdraw")
         _result = _service_decode(_read_oa_notification_application_withdraw_result, _payload, 1)
         return _result.value
 
@@ -12938,10 +14669,129 @@ class NotificationApplicationClient(NotificationApplication):
         _args.result = result
         _arguments = _service_encode(_write_oa_notification_application_acknowledge_arguments, _args, 1)
         _service_decode(_read_oa_notification_application_acknowledge_arguments, _arguments, 1)
-        _request = _service_request("abstraction.asks/notification@1", "Acknowledge", _arguments)
-        _payload = _service_response(self._transport.exchange_frame(_request), "abstraction.asks/notification@1", "Acknowledge")
+        _payload = _service_response(_service_exchange(self._transport, "abstraction.asks/notification@1", "Acknowledge", _arguments), "abstraction.asks/notification@1", "Acknowledge")
         _result = _service_decode(_read_oa_notification_application_acknowledge_result, _payload, 1)
         return _result.value
+
+
+class NotificationApplicationDispatcher:
+    """Answers abstraction.asks/notification@1 frames with handler, an object with NotificationApplication's methods.
+
+    Every argument is decoded and validated before the handler is called.
+    A handler's ServiceError becomes the reply's code and message; any other
+    exception reads internal and is written to standard error, and a
+    result the contract refuses reads invalid_result. A handler method
+    ready() returning (bool, str), and describe_metadata() returning
+    (guarantees, capabilities), feed endpoint@1 Describe.
+    """
+
+    def __init__(self, handler):
+        self.handler = handler
+
+    def service_contract(self):
+        """The wire name serve_endpoint routes this dispatcher's frames by."""
+        return "abstraction.asks/notification@1"
+
+    def describe_service(self):
+        """(contract, ready, why) as abstraction.facade/endpoint@1 Describe lists it."""
+        ready = getattr(self.handler, "ready", None)
+        if ready is None:
+            return "abstraction.asks/notification@1", True, ""
+        ok, why = ready()
+        return "abstraction.asks/notification@1", bool(ok), "" if ok else why
+
+    def describe_service_metadata(self):
+        """The handler's optional (guarantees, capabilities) display facts."""
+        metadata = getattr(self.handler, "describe_metadata", None)
+        return metadata() if metadata is not None else ([], {})
+
+    def write_frame(self, frame):
+        request = _service_payload(frame)
+        if request.service != "abstraction.asks/notification@1":
+            raise DispatchError("unknown_service")
+        if request.method == "Post":
+            raise DispatchError("wrong_mode")
+        if request.method == "Observe":
+            raise DispatchError("wrong_mode")
+        if request.method == "Withdraw":
+            raise DispatchError("wrong_mode")
+        if request.method == "Acknowledge":
+            raise DispatchError("wrong_mode")
+        raise DispatchError("unknown_method")
+
+    def exchange_frame(self, frame, closed=None):
+        """Answers frame. closed, a threading.Event the receiver sets when the
+        caller's connection closes, and the frame's timeout_ms make the
+        CallContext the handler reads through call_context()."""
+        request = _service_payload(frame)
+        if request.service == "abstraction.facade/endpoint@1":
+            return _describe_endpoint(request, "", "", (self,))
+        if request.service != "abstraction.asks/notification@1":
+            return _service_reply(request, "", DispatchError("unknown_service"))
+        token = _CALL.set(_call_context(request, closed))
+        try:
+            if request.method == "Post":
+                args = _service_decode(_read_oa_notification_application_post_arguments, request.arguments, 1)
+                return _service_reply(request, self._invoke_post(args))
+            if request.method == "Observe":
+                args = _service_decode(_read_oa_notification_application_observe_arguments, request.arguments, 1)
+                return _service_reply(request, self._invoke_observe(args))
+            if request.method == "Withdraw":
+                args = _service_decode(_read_oa_notification_application_withdraw_arguments, request.arguments, 1)
+                return _service_reply(request, self._invoke_withdraw(args))
+            if request.method == "Acknowledge":
+                args = _service_decode(_read_oa_notification_application_acknowledge_arguments, request.arguments, 1)
+                return _service_reply(request, self._invoke_acknowledge(args))
+            raise DispatchError("unknown_method")
+        except (ServiceError, DispatchError, Refusal) as error:
+            failure = error
+        finally:
+            _CALL.reset(token)
+        return _service_reply(request, "", failure)
+
+    def _invoke_post(self, args):
+        try:
+            result = self.handler.post(args.request)
+        except ServiceError:
+            raise
+        except Exception:
+            _handler_failed("abstraction.asks/notification@1", "Post")
+            raise ServiceError("internal", "handler failed") from None
+        payload = _service_result(_NotificationApplicationPostResult, _write_oa_notification_application_post_result, _read_oa_notification_application_post_result, "NotificationObservation", result)
+        return payload
+
+    def _invoke_observe(self, args):
+        try:
+            result = self.handler.observe(args.request_ref, args.wait_ms)
+        except ServiceError:
+            raise
+        except Exception:
+            _handler_failed("abstraction.asks/notification@1", "Observe")
+            raise ServiceError("internal", "handler failed") from None
+        payload = _service_result(_NotificationApplicationObserveResult, _write_oa_notification_application_observe_result, _read_oa_notification_application_observe_result, "NotificationObservation", result)
+        return payload
+
+    def _invoke_withdraw(self, args):
+        try:
+            result = self.handler.withdraw(args.request_ref)
+        except ServiceError:
+            raise
+        except Exception:
+            _handler_failed("abstraction.asks/notification@1", "Withdraw")
+            raise ServiceError("internal", "handler failed") from None
+        payload = _service_result(_NotificationApplicationWithdrawResult, _write_oa_notification_application_withdraw_result, _read_oa_notification_application_withdraw_result, "NotificationObservation", result)
+        return payload
+
+    def _invoke_acknowledge(self, args):
+        try:
+            result = self.handler.acknowledge(args.request_ref, args.result)
+        except ServiceError:
+            raise
+        except Exception:
+            _handler_failed("abstraction.asks/notification@1", "Acknowledge")
+            raise ServiceError("internal", "handler failed") from None
+        payload = _service_result(_NotificationApplicationAcknowledgeResult, _write_oa_notification_application_acknowledge_result, _read_oa_notification_application_acknowledge_result, "ChoiceAcknowledgement", result)
+        return payload
 
 
 class NotificationOperator:
@@ -12985,6 +14835,15 @@ class NotificationOperator:
         rules (ASK-N6)."""
         raise NotImplementedError
 
+    def observe(self, cursor: str, wait_ms: int) -> NotificationChangePage:
+        """Wait at most wait_ms for an admission, posting, action, dismissal,
+        withdrawal, expiry or removal after cursor. Return at once when changes
+        are ready. Operator authorization is rechecked after every read and
+        before records return. A wait that ends with none returns page with no
+        records. An earlier notification-operator@1 service answers
+        unknown_method."""
+        raise NotImplementedError
+
 
 class NotificationOperatorClient(NotificationOperator):
     """Calls abstraction.asks/notification-operator@1 through a transport that exchanges frames."""
@@ -13000,8 +14859,7 @@ class NotificationOperatorClient(NotificationOperator):
         _args.limit = limit
         _arguments = _service_encode(_write_oa_notification_operator_list_notifications_arguments, _args, 1)
         _service_decode(_read_oa_notification_operator_list_notifications_arguments, _arguments, 1)
-        _request = _service_request("abstraction.asks/notification-operator@1", "ListNotifications", _arguments)
-        _payload = _service_response(self._transport.exchange_frame(_request), "abstraction.asks/notification-operator@1", "ListNotifications")
+        _payload = _service_response(_service_exchange(self._transport, "abstraction.asks/notification-operator@1", "ListNotifications", _arguments), "abstraction.asks/notification-operator@1", "ListNotifications")
         _result = _service_decode(_read_oa_notification_operator_list_notifications_result, _payload, 1)
         return _result.value
 
@@ -13011,8 +14869,7 @@ class NotificationOperatorClient(NotificationOperator):
         _args.id = id
         _arguments = _service_encode(_write_oa_notification_operator_read_notification_arguments, _args, 1)
         _service_decode(_read_oa_notification_operator_read_notification_arguments, _arguments, 1)
-        _request = _service_request("abstraction.asks/notification-operator@1", "ReadNotification", _arguments)
-        _payload = _service_response(self._transport.exchange_frame(_request), "abstraction.asks/notification-operator@1", "ReadNotification")
+        _payload = _service_response(_service_exchange(self._transport, "abstraction.asks/notification-operator@1", "ReadNotification", _arguments), "abstraction.asks/notification-operator@1", "ReadNotification")
         _result = _service_decode(_read_oa_notification_operator_read_notification_result, _payload, 1)
         return _result.value
 
@@ -13026,8 +14883,7 @@ class NotificationOperatorClient(NotificationOperator):
         _args.presentation = presentation
         _arguments = _service_encode(_write_oa_notification_operator_act_arguments, _args, 1)
         _service_decode(_read_oa_notification_operator_act_arguments, _arguments, 1)
-        _request = _service_request("abstraction.asks/notification-operator@1", "Act", _arguments)
-        _payload = _service_response(self._transport.exchange_frame(_request), "abstraction.asks/notification-operator@1", "Act")
+        _payload = _service_response(_service_exchange(self._transport, "abstraction.asks/notification-operator@1", "Act", _arguments), "abstraction.asks/notification-operator@1", "Act")
         _result = _service_decode(_read_oa_notification_operator_act_result, _payload, 1)
         return _result.value
 
@@ -13037,8 +14893,7 @@ class NotificationOperatorClient(NotificationOperator):
         _args.id = id
         _arguments = _service_encode(_write_oa_notification_operator_dismiss_arguments, _args, 1)
         _service_decode(_read_oa_notification_operator_dismiss_arguments, _arguments, 1)
-        _request = _service_request("abstraction.asks/notification-operator@1", "Dismiss", _arguments)
-        _payload = _service_response(self._transport.exchange_frame(_request), "abstraction.asks/notification-operator@1", "Dismiss")
+        _payload = _service_response(_service_exchange(self._transport, "abstraction.asks/notification-operator@1", "Dismiss", _arguments), "abstraction.asks/notification-operator@1", "Dismiss")
         _result = _service_decode(_read_oa_notification_operator_dismiss_result, _payload, 1)
         return _result.value
 
@@ -13048,8 +14903,7 @@ class NotificationOperatorClient(NotificationOperator):
         _args.program = program
         _arguments = _service_encode(_write_oa_notification_operator_withdraw_program_arguments, _args, 1)
         _service_decode(_read_oa_notification_operator_withdraw_program_arguments, _arguments, 1)
-        _request = _service_request("abstraction.asks/notification-operator@1", "WithdrawProgram", _arguments)
-        _payload = _service_response(self._transport.exchange_frame(_request), "abstraction.asks/notification-operator@1", "WithdrawProgram")
+        _payload = _service_response(_service_exchange(self._transport, "abstraction.asks/notification-operator@1", "WithdrawProgram", _arguments), "abstraction.asks/notification-operator@1", "WithdrawProgram")
         _result = _service_decode(_read_oa_notification_operator_withdraw_program_result, _payload, 1)
         return _result.value
 
@@ -13061,10 +14915,212 @@ class NotificationOperatorClient(NotificationOperator):
         _args.limit = limit
         _arguments = _service_encode(_write_oa_notification_operator_list_notifiers_arguments, _args, 1)
         _service_decode(_read_oa_notification_operator_list_notifiers_arguments, _arguments, 1)
-        _request = _service_request("abstraction.asks/notification-operator@1", "ListNotifiers", _arguments)
-        _payload = _service_response(self._transport.exchange_frame(_request), "abstraction.asks/notification-operator@1", "ListNotifiers")
+        _payload = _service_response(_service_exchange(self._transport, "abstraction.asks/notification-operator@1", "ListNotifiers", _arguments), "abstraction.asks/notification-operator@1", "ListNotifiers")
         _result = _service_decode(_read_oa_notification_operator_list_notifiers_result, _payload, 1)
         return _result.value
+
+    def observe(self, cursor: str, wait_ms: int) -> NotificationChangePage:
+        _service_check("string", cursor)
+        _service_check("i64", wait_ms)
+        _args = _NotificationOperatorObserveArguments()
+        _args.cursor = cursor
+        _args.wait_ms = wait_ms
+        _arguments = _service_encode(_write_oa_notification_operator_observe_arguments, _args, 1)
+        _service_decode(_read_oa_notification_operator_observe_arguments, _arguments, 1)
+        _payload = _service_response(_service_exchange(self._transport, "abstraction.asks/notification-operator@1", "Observe", _arguments), "abstraction.asks/notification-operator@1", "Observe")
+        _result = _service_decode(_read_oa_notification_operator_observe_result, _payload, 1)
+        return _result.value
+
+    def observe_pages(self, cursor: str, wait_ms: int):
+        if type(wait_ms) is not int or not 0 <= wait_ms <= 30000:
+            raise ValueError("observe wait_ms is 0..30000")
+        _observe_client = self
+        class _ObservePages:
+            def __iter__(self): return self
+            def __next__(self):
+                nonlocal cursor
+                _observe_page = _observe_client.observe(cursor, wait_ms)
+                cursor = _observe_page.next
+                return _observe_page
+        return _ObservePages()
+
+
+class NotificationOperatorDispatcher:
+    """Answers abstraction.asks/notification-operator@1 frames with handler, an object with NotificationOperator's methods.
+
+    Every argument is decoded and validated before the handler is called.
+    A handler's ServiceError becomes the reply's code and message; any other
+    exception reads internal and is written to standard error, and a
+    result the contract refuses reads invalid_result. A handler method
+    ready() returning (bool, str), and describe_metadata() returning
+    (guarantees, capabilities), feed endpoint@1 Describe.
+    """
+
+    def __init__(self, handler):
+        self.handler = handler
+
+    def service_contract(self):
+        """The wire name serve_endpoint routes this dispatcher's frames by."""
+        return "abstraction.asks/notification-operator@1"
+
+    def describe_service(self):
+        """(contract, ready, why) as abstraction.facade/endpoint@1 Describe lists it."""
+        ready = getattr(self.handler, "ready", None)
+        if ready is None:
+            return "abstraction.asks/notification-operator@1", True, ""
+        ok, why = ready()
+        return "abstraction.asks/notification-operator@1", bool(ok), "" if ok else why
+
+    def describe_service_metadata(self):
+        """The handler's optional (guarantees, capabilities) display facts."""
+        metadata = getattr(self.handler, "describe_metadata", None)
+        return metadata() if metadata is not None else ([], {})
+
+    def write_frame(self, frame):
+        request = _service_payload(frame)
+        if request.service != "abstraction.asks/notification-operator@1":
+            raise DispatchError("unknown_service")
+        if request.method == "ListNotifications":
+            raise DispatchError("wrong_mode")
+        if request.method == "ReadNotification":
+            raise DispatchError("wrong_mode")
+        if request.method == "Act":
+            raise DispatchError("wrong_mode")
+        if request.method == "Dismiss":
+            raise DispatchError("wrong_mode")
+        if request.method == "WithdrawProgram":
+            raise DispatchError("wrong_mode")
+        if request.method == "ListNotifiers":
+            raise DispatchError("wrong_mode")
+        if request.method == "Observe":
+            raise DispatchError("wrong_mode")
+        raise DispatchError("unknown_method")
+
+    def exchange_frame(self, frame, closed=None):
+        """Answers frame. closed, a threading.Event the receiver sets when the
+        caller's connection closes, and the frame's timeout_ms make the
+        CallContext the handler reads through call_context()."""
+        request = _service_payload(frame)
+        if request.service == "abstraction.facade/endpoint@1":
+            return _describe_endpoint(request, "", "", (self,))
+        if request.service != "abstraction.asks/notification-operator@1":
+            return _service_reply(request, "", DispatchError("unknown_service"))
+        token = _CALL.set(_call_context(request, closed))
+        try:
+            if request.method == "ListNotifications":
+                args = _service_decode(_read_oa_notification_operator_list_notifications_arguments, request.arguments, 1)
+                return _service_reply(request, self._invoke_list_notifications(args))
+            if request.method == "ReadNotification":
+                args = _service_decode(_read_oa_notification_operator_read_notification_arguments, request.arguments, 1)
+                return _service_reply(request, self._invoke_read_notification(args))
+            if request.method == "Act":
+                args = _service_decode(_read_oa_notification_operator_act_arguments, request.arguments, 1)
+                return _service_reply(request, self._invoke_act(args))
+            if request.method == "Dismiss":
+                args = _service_decode(_read_oa_notification_operator_dismiss_arguments, request.arguments, 1)
+                return _service_reply(request, self._invoke_dismiss(args))
+            if request.method == "WithdrawProgram":
+                args = _service_decode(_read_oa_notification_operator_withdraw_program_arguments, request.arguments, 1)
+                return _service_reply(request, self._invoke_withdraw_program(args))
+            if request.method == "ListNotifiers":
+                args = _service_decode(_read_oa_notification_operator_list_notifiers_arguments, request.arguments, 1)
+                return _service_reply(request, self._invoke_list_notifiers(args))
+            if request.method == "Observe":
+                args = _service_decode(_read_oa_notification_operator_observe_arguments, request.arguments, 1)
+                return _service_reply(request, self._invoke_observe(args))
+            raise DispatchError("unknown_method")
+        except (ServiceError, DispatchError, Refusal) as error:
+            failure = error
+        finally:
+            _CALL.reset(token)
+        return _service_reply(request, "", failure)
+
+    def _invoke_list_notifications(self, args):
+        try:
+            result = self.handler.list_notifications(args.cursor, args.limit)
+        except ServiceError:
+            raise
+        except Exception:
+            _handler_failed("abstraction.asks/notification-operator@1", "ListNotifications")
+            raise ServiceError("internal", "handler failed") from None
+        payload = _service_result(_NotificationOperatorListNotificationsResult, _write_oa_notification_operator_list_notifications_result, _read_oa_notification_operator_list_notifications_result, "NotificationPage", result)
+        return payload
+
+    def _invoke_read_notification(self, args):
+        try:
+            result = self.handler.read_notification(args.id)
+        except ServiceError:
+            raise
+        except Exception:
+            _handler_failed("abstraction.asks/notification-operator@1", "ReadNotification")
+            raise ServiceError("internal", "handler failed") from None
+        payload = _service_result(_NotificationOperatorReadNotificationResult, _write_oa_notification_operator_read_notification_result, _read_oa_notification_operator_read_notification_result, "NotificationRead", result)
+        return payload
+
+    def _invoke_act(self, args):
+        try:
+            result = self.handler.act(args.id, args.action, args.presentation)
+        except ServiceError:
+            raise
+        except Exception:
+            _handler_failed("abstraction.asks/notification-operator@1", "Act")
+            raise ServiceError("internal", "handler failed") from None
+        payload = _service_result(_NotificationOperatorActResult, _write_oa_notification_operator_act_result, _read_oa_notification_operator_act_result, "NotificationDecision", result)
+        return payload
+
+    def _invoke_dismiss(self, args):
+        try:
+            result = self.handler.dismiss(args.id)
+        except ServiceError:
+            raise
+        except Exception:
+            _handler_failed("abstraction.asks/notification-operator@1", "Dismiss")
+            raise ServiceError("internal", "handler failed") from None
+        payload = _service_result(_NotificationOperatorDismissResult, _write_oa_notification_operator_dismiss_result, _read_oa_notification_operator_dismiss_result, "NotificationDecision", result)
+        return payload
+
+    def _invoke_withdraw_program(self, args):
+        try:
+            result = self.handler.withdraw_program(args.program)
+        except ServiceError:
+            raise
+        except Exception:
+            _handler_failed("abstraction.asks/notification-operator@1", "WithdrawProgram")
+            raise ServiceError("internal", "handler failed") from None
+        payload = _service_result(_NotificationOperatorWithdrawProgramResult, _write_oa_notification_operator_withdraw_program_result, _read_oa_notification_operator_withdraw_program_result, "NotificationDecision", result)
+        return payload
+
+    def _invoke_list_notifiers(self, args):
+        try:
+            result = self.handler.list_notifiers(args.cursor, args.limit)
+        except ServiceError:
+            raise
+        except Exception:
+            _handler_failed("abstraction.asks/notification-operator@1", "ListNotifiers")
+            raise ServiceError("internal", "handler failed") from None
+        payload = _service_result(_NotificationOperatorListNotifiersResult, _write_oa_notification_operator_list_notifiers_result, _read_oa_notification_operator_list_notifiers_result, "NotifierPage", result)
+        return payload
+
+    def _invoke_observe(self, args):
+        try:
+            result = self.handler.observe(args.cursor, args.wait_ms)
+        except ServiceError:
+            raise
+        except Exception:
+            _handler_failed("abstraction.asks/notification-operator@1", "Observe")
+            raise ServiceError("internal", "handler failed") from None
+        payload = _service_result(_NotificationOperatorObserveResult, _write_oa_notification_operator_observe_result, _read_oa_notification_operator_observe_result, "NotificationChangePage", result)
+        return payload
+
+
+def new_idempotency_key():
+    """A fresh key for the keyed methods of abstraction.asks/application@1, abstraction.asks/application@2, abstraction.asks/permission@1, abstraction.asks/notification@1: 32 base64url characters from 24 random bytes.
+
+    Keep the key to retry the same request; a new operation needs a new key."""
+    import base64
+    import secrets
+    nonce = base64.urlsafe_b64encode(secrets.token_bytes(24)).decode("ascii").rstrip("=")
+    return nonce
 
 
 def _write_oa_imported0(out, v, depth):
@@ -13192,6 +15248,8 @@ _NAMED_RECORDS = {
     "QuestionAsker": (QuestionAsker, [("details", "QuestionDetails", "never"), ("program", "string", "absent"), ]),
     "CatalogueContent": (CatalogueContent, [("slots", "map<string,string>", "never"), ("permission", "PermissionRequest", "absent"), ]),
     "QuestionContent": (QuestionContent, [("question", "QuestionAsker", "never"), ("content", "CatalogueContent", "absent"), ]),
+    "OccurrenceChange": (OccurrenceChange, [("id", "string", "never"), ("kind", "enum", "never"), ("state", "enum", "never"), ]),
+    "OccurrenceChangePage": (OccurrenceChangePage, [("outcome", "enum", "never"), ("changes", "list<OccurrenceChange>", "never"), ("next", "string", "never"), ]),
     "RequestRef": (RequestRef, [("key", "string", "never"), ("replay_until_ms", "i64", "never"), ]),
     "ChoiceOption": (ChoiceOption, [("id", "string", "never"), ("label", "string", "never"), ]),
     "ChoiceRequest": (ChoiceRequest, [("request_ref", "RequestRef", "never"), ("title", "string", "never"), ("options", "list<ChoiceOption>", "never"), ("pending_until_ms", "i64", "never"), ]),
@@ -13227,6 +15285,7 @@ _NAMED_RECORDS = {
     "NotifierDay": (NotifierDay, [("day_ms", "i64", "never"), ("posts", "i64", "never"), ]),
     "NotifierCount": (NotifierCount, [("program", "string", "never"), ("asker", "string", "never"), ("days", "list<NotifierDay>", "never"), ("last_posted_ms", "i64", "never"), ]),
     "NotifierPage": (NotifierPage, [("outcome", "enum", "never"), ("notifiers", "list<NotifierCount>", "never"), ("next", "string", "never"), ("complete", "bool", "never"), ]),
+    "NotificationChangePage": (NotificationChangePage, [("outcome", "enum", "never"), ("records", "list<NotificationRecord>", "never"), ("removed", "list<string>", "never"), ("next", "string", "never"), ]),
 }
 
 
@@ -13351,6 +15410,14 @@ def _check_catalogue_content(v, depth=0, limit=_DEPTH_LIMIT):
 
 def _check_question_content(v, depth=0, limit=_DEPTH_LIMIT):
     _named_check("QuestionContent", v, depth, min(limit, _DEPTH_LIMIT))
+
+
+def _check_occurrence_change(v, depth=0, limit=_DEPTH_LIMIT):
+    _named_check("OccurrenceChange", v, depth, min(limit, _DEPTH_LIMIT))
+
+
+def _check_occurrence_change_page(v, depth=0, limit=_DEPTH_LIMIT):
+    _named_check("OccurrenceChangePage", v, depth, min(limit, _DEPTH_LIMIT))
 
 
 def _check_request_ref(v, depth=0, limit=_DEPTH_LIMIT):
@@ -13491,6 +15558,10 @@ def _check_notifier_count(v, depth=0, limit=_DEPTH_LIMIT):
 
 def _check_notifier_page(v, depth=0, limit=_DEPTH_LIMIT):
     _named_check("NotifierPage", v, depth, min(limit, _DEPTH_LIMIT))
+
+
+def _check_notification_change_page(v, depth=0, limit=_DEPTH_LIMIT):
+    _named_check("NotificationChangePage", v, depth, min(limit, _DEPTH_LIMIT))
 
 
 def _decode_question_at(data, depth, limit):
@@ -14115,6 +16186,76 @@ def encode_question_content(v):
 
 def decode_question_content(data):
     v, n = _decode_question_content_at(data, 0, _DEPTH_LIMIT)
+    r = _Reader(bytes(data))
+    r.pos = n
+    r.ws()
+    if r.pos != len(r.buf):
+        raise r.refuse("trailing_bytes")
+    return v
+
+
+def _decode_occurrence_change_at(data, depth, limit):
+    r = _Reader(bytes(data))
+    if depth < 0 or limit < 1:
+        raise r.refuse("depth_exceeded")
+    r.depth = depth
+    r.limit = min(limit, _DEPTH_LIMIT)
+    r.ws()
+    v = _read_occurrence_change(r)
+    return v, r.pos
+
+
+def _encode_occurrence_change_at(v, depth):
+    if depth < 0 or depth >= _DEPTH_LIMIT:
+        raise _Reader(b"").refuse("depth_exceeded")
+    _check_occurrence_change(v, depth, _DEPTH_LIMIT)
+    out = bytearray()
+    _write_occurrence_change(out, v, depth)
+    _decode_occurrence_change_at(out, depth, _DEPTH_LIMIT)
+    return bytes(out)
+
+
+def encode_occurrence_change(v):
+    return _encode_occurrence_change_at(v, 0) + "\n".encode()
+
+
+def decode_occurrence_change(data):
+    v, n = _decode_occurrence_change_at(data, 0, _DEPTH_LIMIT)
+    r = _Reader(bytes(data))
+    r.pos = n
+    r.ws()
+    if r.pos != len(r.buf):
+        raise r.refuse("trailing_bytes")
+    return v
+
+
+def _decode_occurrence_change_page_at(data, depth, limit):
+    r = _Reader(bytes(data))
+    if depth < 0 or limit < 1:
+        raise r.refuse("depth_exceeded")
+    r.depth = depth
+    r.limit = min(limit, _DEPTH_LIMIT)
+    r.ws()
+    v = _read_occurrence_change_page(r)
+    return v, r.pos
+
+
+def _encode_occurrence_change_page_at(v, depth):
+    if depth < 0 or depth >= _DEPTH_LIMIT:
+        raise _Reader(b"").refuse("depth_exceeded")
+    _check_occurrence_change_page(v, depth, _DEPTH_LIMIT)
+    out = bytearray()
+    _write_occurrence_change_page(out, v, depth)
+    _decode_occurrence_change_page_at(out, depth, _DEPTH_LIMIT)
+    return bytes(out)
+
+
+def encode_occurrence_change_page(v):
+    return _encode_occurrence_change_page_at(v, 0) + "\n".encode()
+
+
+def decode_occurrence_change_page(data):
+    v, n = _decode_occurrence_change_page_at(data, 0, _DEPTH_LIMIT)
     r = _Reader(bytes(data))
     r.pos = n
     r.ws()
@@ -15340,6 +17481,41 @@ def encode_notifier_page(v):
 
 def decode_notifier_page(data):
     v, n = _decode_notifier_page_at(data, 0, _DEPTH_LIMIT)
+    r = _Reader(bytes(data))
+    r.pos = n
+    r.ws()
+    if r.pos != len(r.buf):
+        raise r.refuse("trailing_bytes")
+    return v
+
+
+def _decode_notification_change_page_at(data, depth, limit):
+    r = _Reader(bytes(data))
+    if depth < 0 or limit < 1:
+        raise r.refuse("depth_exceeded")
+    r.depth = depth
+    r.limit = min(limit, _DEPTH_LIMIT)
+    r.ws()
+    v = _read_notification_change_page(r)
+    return v, r.pos
+
+
+def _encode_notification_change_page_at(v, depth):
+    if depth < 0 or depth >= _DEPTH_LIMIT:
+        raise _Reader(b"").refuse("depth_exceeded")
+    _check_notification_change_page(v, depth, _DEPTH_LIMIT)
+    out = bytearray()
+    _write_notification_change_page(out, v, depth)
+    _decode_notification_change_page_at(out, depth, _DEPTH_LIMIT)
+    return bytes(out)
+
+
+def encode_notification_change_page(v):
+    return _encode_notification_change_page_at(v, 0) + "\n".encode()
+
+
+def decode_notification_change_page(data):
+    v, n = _decode_notification_change_page_at(data, 0, _DEPTH_LIMIT)
     r = _Reader(bytes(data))
     r.pos = n
     r.ws()

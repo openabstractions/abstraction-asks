@@ -13,24 +13,11 @@ type ApplicationQuestion = wire.ApplicationQuestion
 type QuestionObservation = wire.QuestionObservation
 type Client struct{ transport listen.FrameClient }
 
-func New(endpoint string) *Client {
-	return NewWithTransport(listen.FrameClient{Endpoint: endpoint})
-}
-
 // NewWithTransport retains the caller's endpoint, server trust and waiting limits.
 func NewWithTransport(transport listen.FrameClient) *Client {
 	return &Client{transport: transport.WithDefaults(5*time.Second, 1<<20)}
 }
 
-// WithTimeout explicitly chooses a fresh per-call budget; the original remains reusable.
-func (c *Client) WithTimeout(timeout time.Duration) (*Client, error) {
-	if timeout <= 0 || timeout > 35*time.Second {
-		return nil, errors.New("asks: waiting budget must be positive and at most 35s")
-	}
-	copy := *c
-	copy.transport.Timeout = timeout
-	return &copy, nil
-}
 func (c *Client) Ask(q ApplicationQuestion) (QuestionObservation, error) {
 	return c.AskContext(context.Background(), q)
 }

@@ -153,13 +153,13 @@ func TestTypedPermissionImmutableReplayAndLegacyIsolation(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			frozen := CloneTypedPermission(*saved.TypedPermission)
+			frozen := mustCloneTypedPermission(t, *saved.TypedPermission)
 			frozen.Display.Selections[0].Operation = "new wording"
 			replay, outcome, err := reopened.ReplayTypedPermission("typed-owner", "key", frozen)
 			if err != nil || outcome != "answered" || replay.ID != record.ID || replay.TypedPermission.Display.Selections[0].Operation == "new wording" {
 				t.Fatal("replay rewrote display", outcome, err)
 			}
-			changed := CloneTypedPermission(frozen)
+			changed := mustCloneTypedPermission(t, frozen)
 			changed.Effect.Selections[0].Permission.Action = "abstraction.credentials/revoke"
 			if changed.Effect.Bundle != nil {
 				changed.Effect.Bundle.Selections = append([]rwire.PermissionSelection(nil), changed.Effect.Selections...)
@@ -328,7 +328,7 @@ func TestTypedPermissionRefusesMalformedRetainedAuthority(t *testing.T) {
 	}
 	p := typedFixture(b, true, true)
 	for _, mutate := range []func(*TypedPermission){func(p *TypedPermission) { p.Display.Selections[0].AllEffect = "" }, func(p *TypedPermission) { p.Display.BundleDisclosure = "" }, func(p *TypedPermission) { p.Effect.Bundle.DefinitionDigest = "bad" }, func(p *TypedPermission) { p.Effect.Selections[0].Selector.Target = []byte{} }, func(p *TypedPermission) { p.Digest = "bad" }} {
-		bad := CloneTypedPermission(p)
+		bad := mustCloneTypedPermission(t, p)
 		mutate(&bad)
 		if ValidTypedPermission(bad) {
 			t.Fatal("malformed authority accepted")
@@ -357,4 +357,13 @@ func TestTypedPermissionRefusesMalformedRetainedAuthority(t *testing.T) {
 	if err == nil || called {
 		t.Fatal("foreign target reached trusted callback", err)
 	}
+}
+
+func mustCloneTypedPermission(t *testing.T, p TypedPermission) TypedPermission {
+	t.Helper()
+	out, err := CloneTypedPermission(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return out
 }

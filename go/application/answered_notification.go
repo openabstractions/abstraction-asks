@@ -28,7 +28,7 @@ func (r *responderReceiver) notifyAnswered(id string, answeredMs int64, choice b
 		r.reportNotificationError(err)
 		return
 	}
-	body := "The assistant answered a question for you. Review it in the OpenAbstractions Panel, Questions."
+	body := "The assistant answered a question for you. Review it in the OpenAbstractions Panel, Activity."
 	if choice {
 		body = "The assistant chose an option for an app. Review it in the OpenAbstractions Panel, Activity."
 	}

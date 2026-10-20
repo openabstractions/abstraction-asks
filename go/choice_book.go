@@ -93,7 +93,6 @@ func choiceContent(q wire.ChoiceRequest, shared []string) string {
 	}{q, shared})
 }
 
-func choiceText(s string) bool                      { return typedpermission.ChoiceText(s) }
 func ValidChoiceOptionID(s string) bool             { return typedpermission.ValidChoiceOptionID(s) }
 func ValidChoiceReference(ref wire.RequestRef) bool { return typedpermission.ValidChoiceReference(ref) }
 func ValidChoiceAnswer(answer wire.ChoiceAnswer) bool {
@@ -178,7 +177,7 @@ func validateChoicePartition(f book) error {
 // requester, and the route agrees with the recorded decision.
 func validChoiceAttribution(a choiceAdmission) bool {
 	r := a.Record
-	if a.AskerProgram != "" && (!validAnswerer(a.AskerProgram) || r.Asker != AskerDisplay(a.AskerProgram)) {
+	if a.AskerProgram != "" && (!validAsker(a.AskerProgram) || r.Asker != AskerDisplay(a.AskerProgram)) {
 		return false
 	}
 	if a.Shared != nil && (a.AskerProgram == "" || !ValidAssistantOptions(r.Request, a.Shared)) {
@@ -363,11 +362,11 @@ func (b *Book) AskChoiceFrom(scope, display string, q wire.ChoiceRequest, via li
 // choose (ASK-A12); shared and request together are the reference's
 // immutable content.
 func (b *Book) AskChoiceAs(scope, program string, q wire.ChoiceRequest, shared []string, via listen.Seen, publisher Publisher, authorize func() error) (wire.ChoiceObservation, error) {
-	if shared != nil && (!validAnswerer(program) || !ValidAssistantOptions(q, shared)) {
+	if shared != nil && (!validAsker(program) || !ValidAssistantOptions(q, shared)) {
 		return wire.ChoiceObservation{Outcome: wire.ChoiceOutcomeInvalid}, nil
 	}
 	display := AskerDisplay(program)
-	if !validAnswerer(program) {
+	if !validAsker(program) {
 		// An unshared choice keeps its earlier display-only attribution.
 		program = ""
 	}

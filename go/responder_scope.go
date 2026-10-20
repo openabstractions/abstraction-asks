@@ -23,6 +23,13 @@ func validAnswerer(program string) bool {
 	return len(program) <= 4096 && utf8.ValidString(program) && identity.ValidSubjectProgram(program)
 }
 
+// validAsker accepts the program that asks, chooses or posts a notification
+// and owns that record: an answerer's program, or the subject of one OA box
+// (identity ID-O1). A box never answers or acts for another program.
+func validAsker(program string) bool {
+	return validAnswerer(program) || len(program) <= 4096 && identity.ValidOneBoxSubject(program)
+}
+
 // FirstUseAnswerResource names one target program, action, resource and choice.
 // The receiving account is implicit. The same helper is used by the operator
 // setting a rule and by the answering service checking it.

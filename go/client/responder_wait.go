@@ -9,8 +9,6 @@ import (
 	"github.com/openabstractions/abstraction-identity/listen"
 )
 
-const ResponderWaitContract = "abstraction.asks/responder-wait@1"
-
 type Outcome = wire.Outcome
 type WaitingPage = wire.WaitingPage
 

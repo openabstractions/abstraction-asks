@@ -27,6 +27,9 @@ func (b *Book) ObserveQuestionWait(id string) (<-chan struct{}, func()) {
 	if b.liveWaits == nil {
 		b.liveWaits = make(map[string]int)
 	}
+	if b.application && b.liveWaits[id] == 0 {
+		b.changeLogLocked().gate.Advance()
+	}
 	b.liveWaits[id]++
 	b.liveWaitCount++
 	var once sync.Once
@@ -42,6 +45,9 @@ func (b *Book) ObserveQuestionWait(id string) (<-chan struct{}, func()) {
 			b.liveWaits[id]--
 			if b.liveWaits[id] == 0 {
 				delete(b.liveWaits, id)
+				if b.application {
+					b.changeLogLocked().gate.Advance()
+				}
 			}
 		})
 	}

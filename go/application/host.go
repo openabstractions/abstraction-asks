@@ -10,6 +10,7 @@ import (
 	wire "github.com/openabstractions/abstraction-asks/go/abstraction/asks/api"
 	presenterwire "github.com/openabstractions/abstraction-asks/go/abstraction/asks/presenter"
 	responderwait "github.com/openabstractions/abstraction-asks/go/abstraction/asks/responderwait"
+	identity "github.com/openabstractions/abstraction-identity"
 	"github.com/openabstractions/abstraction-identity/listen"
 	"os/user"
 
@@ -18,6 +19,11 @@ import (
 )
 
 const MaxFrameBytes = 1 << 20
+
+const (
+	maxAsksCalls      = 32
+	maxResponderParks = maxAsksCalls / 2
+)
 
 type Host struct {
 	lifecycle sync.Mutex
@@ -39,6 +45,9 @@ type Host struct {
 	presenter            PresentationSession
 	responder            AuthorizeResponder
 	responderWait        ResponderEnrollment
+	responderChanges     func(func()) func()
+	responderParked      chan struct{}
+	responderAdmission   func(context.Context, *identity.Peer) error
 	responderPreparation func(context.Context) (context.Context, error)
 	// choiceResponder checks an enrolled assistant answering a shared
 	// ordinary choice (ASK-R9).
@@ -47,6 +56,9 @@ type Host struct {
 	answeringRequest      RequestAnswering
 	operatorEpoch         string
 	askPolicy             AskPolicy
+	resolveBox            ResolveBox
+	admitBox              AdmitBoxQuestion
+	awaitBox              AwaitBoxAnswer
 	permission            PreparePermission
 	permissionObservation ObservePermission
 	// Notification configuration (ASK-N1..N7) and the per-epoch key that
@@ -55,10 +67,28 @@ type Host struct {
 	notificationBlocked NotificationBlocked
 	operationOwner      OperationOwner
 	presentationKey     [32]byte
+	// servingScope is the composing runtime's own owner scope, kept to the
+	// peers servingProcess admits (EnableServingScope).
+	servingScope   string
+	servingProcess func(*identity.Peer) bool
 }
 
 // Listen requires a separate application-profile Book owned by this host.
 func Listen(endpoint string, book *asks.Book) (*Host, error) {
+	return listenHost(endpoint, book, nil)
+}
+
+// ListenWithResponderObservation composes the listener with the Rights
+// owner's post-change subscription. Configure ResponderWait before Serve.
+// The parked capability starts with Serve after that configuration is ready.
+func ListenWithResponderObservation(endpoint string, book *asks.Book, onRightsChange func(func()) func()) (*Host, error) {
+	if onRightsChange == nil {
+		return nil, errors.New("asks: responder observation requires Rights changes")
+	}
+	return listenHost(endpoint, book, onRightsChange)
+}
+
+func listenHost(endpoint string, book *asks.Book, onRightsChange func(func()) func()) (*Host, error) {
 	if !book.ApplicationProfile() {
 		return nil, errors.New("asks: application-profile Book required")
 	}
@@ -82,11 +112,22 @@ func Listen(endpoint string, book *asks.Book) (*Host, error) {
 		return nil, e
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	return &Host{listener: listen.Sessions(l, listen.SessionOptions{MaxSessions: 32}), endpoint: endpoint, owner: owner.Uid, book: book, ctx: ctx, cancel: cancel, slots: listen.NewCallAdmission(32), operatorEpoch: hex.EncodeToString(epoch[:]), presentationKey: key}, nil
+	if onRightsChange == nil {
+		l = listen.Sessions(l, listen.SessionOptions{MaxSessions: maxAsksCalls})
+	}
+	return &Host{listener: l, endpoint: endpoint, owner: owner.Uid, book: book, ctx: ctx, cancel: cancel,
+		slots: listen.NewCallAdmission(maxAsksCalls), operatorEpoch: hex.EncodeToString(epoch[:]), presentationKey: key,
+		responderChanges: onRightsChange, responderParked: make(chan struct{}, maxResponderParks)}, nil
 }
 func (h *Host) Close() error {
 	var e error
-	h.once.Do(func() { h.cancel(); e = h.listener.Close() })
+	h.once.Do(func() {
+		h.cancel()
+		h.lifecycle.Lock()
+		listener := h.listener
+		h.lifecycle.Unlock()
+		e = listener.Close()
+	})
 	return e
 }
 func (h *Host) Serve(ctx context.Context) error {
@@ -95,8 +136,24 @@ func (h *Host) Serve(ctx context.Context) error {
 		h.lifecycle.Unlock()
 		return errors.New("asks: host already served")
 	}
+	if h.ctx.Err() != nil {
+		h.lifecycle.Unlock()
+		return nil
+	}
+	if h.responderChanges != nil {
+		if h.responderWait == nil || h.responder == nil {
+			h.lifecycle.Unlock()
+			return errors.New("asks: configure responder observation before Serve with enrollment")
+		}
+		h.listener = listen.SessionsWithParkedWait(h.listener, listen.SessionOptions{MaxSessions: maxAsksCalls})
+	}
+	listener := h.listener
 	h.serving = true
 	h.lifecycle.Unlock()
+	if h.responderChanges != nil {
+		remove := h.responderChanges(h.book.ChangeGate().Advance)
+		defer remove()
+	}
 	stop := context.AfterFunc(ctx, func() { h.Close() })
 	defer stop()
 	defer h.workers.Wait()
@@ -107,7 +164,7 @@ func (h *Host) Serve(ctx context.Context) error {
 	}()
 	defer h.Close()
 	for {
-		conn, e := h.listener.Accept()
+		conn, e := listener.Accept()
 		if e != nil {
 			if ctx.Err() != nil || h.ctx.Err() != nil {
 				return nil
@@ -130,6 +187,15 @@ func (h *Host) Serve(ctx context.Context) error {
 				defer call.Close()
 			}
 			if e == nil {
+				// WaitContext starts the ordinary EOF watch. Select the
+				// parked route before constructing any ordinary handler.
+				contract, _, parked, preflight := responderwait.ParkedServiceMethod(call.Frame)
+				if preflight == nil && parked {
+					if err := h.exchangeParkedResponderWait(call, contract); err != nil && h.OnError != nil && h.ctx.Err() == nil {
+						h.OnError(err)
+					}
+					return
+				}
 				var reply []byte
 				services := []wire.ServedService{
 					&wire.QuestionApplicationDispatcher{Handler: &receiver{host: h, call: call}},

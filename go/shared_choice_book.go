@@ -31,13 +31,17 @@ func (b *Book) SharedChoices() ([]ChoiceCandidate, string, error) {
 	if err != nil {
 		return nil, "", err
 	}
+	return sharedChoiceCandidates(f), choiceFingerprint(f.Choices), nil
+}
+
+func sharedChoiceCandidates(f book) []ChoiceCandidate {
 	out := []ChoiceCandidate{}
 	for _, a := range f.Choices {
 		if a.Record != nil && a.Record.State == wire.ChoiceStatePending && len(a.Shared) > 0 {
 			out = append(out, choiceCandidate(a))
 		}
 	}
-	return out, choiceFingerprint(f.Choices), nil
+	return out
 }
 
 // AnswerSharedChoice records an enrolled assistant's answer (ASK-R9). The

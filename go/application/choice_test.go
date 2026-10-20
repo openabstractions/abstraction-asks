@@ -26,7 +26,7 @@ func customChoice(key string) wire.ChoiceRequest {
 func TestOrdinaryGoClientNativeOperatorAndLegacyIsolation(t *testing.T) {
 	b, path := book(t)
 	h, old, op, endpoint := liveOperator(t, b, func(context.Context, *identity.Peer) error { return nil })
-	c := client.NewChoice(endpoint)
+	c := client.NewChoiceWithTransport(listen.FrameClient{Endpoint: endpoint})
 	q := customChoice("custom")
 	pending, err := c.AskContext(context.Background(), q)
 	if err != nil || pending.Outcome != wire.ChoiceOutcomePending {
@@ -80,7 +80,7 @@ func TestOrdinaryGoClientNativeOperatorAndLegacyIsolation(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, _, _, newEndpoint := liveOperator(t, restarted, func(context.Context, *identity.Peer) error { return nil })
-	c = client.NewChoice(newEndpoint)
+	c = client.NewChoiceWithTransport(listen.FrameClient{Endpoint: newEndpoint})
 	if replay, err := c.AskContext(context.Background(), q); err != nil || !reflect.DeepEqual(replay.Answer, answer.Record.Answer) {
 		t.Fatal(replay, err)
 	}
@@ -93,7 +93,7 @@ func TestOrdinaryGoClientNativeOperatorAndLegacyIsolation(t *testing.T) {
 func TestOrdinaryPendingDeadlineWakesAndOperatorIsRequired(t *testing.T) {
 	b, _ := book(t)
 	_, _, denied, endpoint := liveOperator(t, b, nil)
-	c := client.NewChoice(endpoint)
+	c := client.NewChoiceWithTransport(listen.FrameClient{Endpoint: endpoint})
 	q := customChoice("short")
 	q.PendingUntilMs = time.Now().Add(150 * time.Millisecond).UnixMilli()
 	pending, err := c.AskContext(context.Background(), q)

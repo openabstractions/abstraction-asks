@@ -93,7 +93,13 @@ func (r *operatorReceiver) decideChoice(id, option string, dismiss, ifPending bo
 		outcome, _ := wire.ParseChoiceDecisionOutcome(operatorDecisionError(err).String())
 		return wire.ChoiceDecision{Outcome: outcome}
 	}
-	if _, err := r.authorize(); err != nil {
+	// An answer is the person's: it passes the operator answer check
+	// (ASK-O17) as AnswerQuestion does. Any operator program dismisses.
+	authorize := r.authorizeAnswer
+	if dismiss {
+		authorize = r.authorize
+	}
+	if _, err := authorize(); err != nil {
 		return failed(err), nil
 	}
 	actor, err := r.choiceActor()
@@ -101,7 +107,7 @@ func (r *operatorReceiver) decideChoice(id, option string, dismiss, ifPending bo
 		return failed(err), nil
 	}
 	result, err := r.host.book.DecideChoiceAuthorized(id, option, actor, dismiss, ifPending, func() error {
-		if _, err := r.authorize(); err != nil {
+		if _, err := authorize(); err != nil {
 			return err
 		}
 		return r.call.Recheck()

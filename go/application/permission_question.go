@@ -5,7 +5,7 @@ import (
 	wire "github.com/openabstractions/abstraction-asks/go/abstraction/asks/api"
 	identity "github.com/openabstractions/abstraction-identity"
 	rwire "github.com/openabstractions/abstraction-rights/go/abstraction/rights/api"
-	rightsclient "github.com/openabstractions/abstraction-rights/go/client"
+	"github.com/openabstractions/abstraction-rights/go/service/enforce"
 )
 
 // questionAbout reports whether record is a first-use question whose
@@ -51,7 +51,7 @@ func (r *permissionReceiver) ObserveQuestion(id string, waitMS int64) (wire.Pend
 	if err != nil {
 		return refuse(wire.PermissionOutcomeForbidden)
 	}
-	subject, err := rightsclient.SubjectFromPeer(peer)
+	subject, err := enforce.SubjectFromPeer(peer)
 	if err != nil || subject.Account != r.host.owner {
 		return refuse(wire.PermissionOutcomeForbidden)
 	}
@@ -73,6 +73,10 @@ func (r *permissionReceiver) ObserveQuestion(id string, waitMS int64) (wire.Pend
 			current, e := r.host.permissionObservation(r.call.WaitContext(), peer, record)
 			if e != nil {
 				observation = wire.PermissionObservation{Outcome: wire.PermissionOutcomeUnavailable}
+				return true
+			}
+			if current.Outcome == wire.PermissionOutcomeForbidden {
+				observation = wire.PermissionObservation{Outcome: wire.PermissionOutcomeForbidden}
 				return true
 			}
 			if (current.Outcome == wire.PermissionOutcomePermitted || current.Outcome == wire.PermissionOutcomeDenied) && asks.ValidRequestKey(current.PolicyRevision) {

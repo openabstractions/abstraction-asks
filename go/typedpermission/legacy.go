@@ -21,7 +21,22 @@ func ValidRequestKey(s string) bool { return operatorWord(s) }
 func validAnswerer(program string, v Validators) bool {
 	return v.NativeProgram != nil && len(program) <= 4096 && utf8.ValidString(program) && v.NativeProgram(program)
 }
-func AskerDisplay(program string) string { return filepath.Base(program) }
+
+// validAsker accepts the program that asked or posted: NativeProgram's, or
+// AskerProgram's when the validators name one.
+func validAsker(program string, v Validators) bool {
+	return validAnswerer(program, v) || v.AskerProgram != nil && len(program) <= 4096 && utf8.ValidString(program) && v.AskerProgram(program)
+}
+
+// AskerDisplay is the name a record shows for its asking program: the image's
+// file name, or a box's app, "box:<app>/<workspace>" showing as <app>.
+func AskerDisplay(program string) string {
+	if rest, ok := strings.CutPrefix(program, "box:"); ok {
+		app, _, _ := strings.Cut(rest, "/")
+		return app
+	}
+	return filepath.Base(program)
+}
 
 type recorded struct {
 	Publisher                               string
@@ -145,7 +160,7 @@ func ValidAnswerEntry(e wire.AnswerEntry, validators Validators) bool {
 		return false
 	}
 	p := recorded{Publisher: e.Publisher, PublisherTrusted: e.PublisherTrusted}
-	if !ValidRequestKey(e.ID) || e.Asker == "" || e.AskerProgram != "" && (!validAnswerer(e.AskerProgram, validators) || e.Asker != AskerDisplay(e.AskerProgram)) ||
+	if !ValidRequestKey(e.ID) || e.Asker == "" || e.AskerProgram != "" && (!validAsker(e.AskerProgram, validators) || e.Asker != AskerDisplay(e.AskerProgram)) ||
 		!validRecordedPublisher(&p) || e.AnsweredMs <= 0 {
 		return false
 	}
@@ -264,7 +279,7 @@ func ValidNotificationRecord(r wire.NotificationRecord, validators Validators) b
 	if validators.NativeProgram == nil || validators.RemoteProgram == nil {
 		return false
 	}
-	if !ValidRequestKey(r.ID) || !validAnswerer(r.Program, validators) || r.Asker != AskerDisplay(r.Program) || !ValidNotificationRequest(r.Request) || r.AdmittedMs <= 0 || r.AdmittedMs >= r.Request.ExpiresMs || r.Request.RequestRef.ReplayUntilMs-r.AdmittedMs > MaxChoiceReplayMilliseconds {
+	if !ValidRequestKey(r.ID) || !validAsker(r.Program, validators) || r.Asker != AskerDisplay(r.Program) || !ValidNotificationRequest(r.Request) || r.AdmittedMs <= 0 || r.AdmittedMs >= r.Request.ExpiresMs || r.Request.RequestRef.ReplayUntilMs-r.AdmittedMs > MaxChoiceReplayMilliseconds {
 		return false
 	}
 	p := recorded{Publisher: r.Publisher, PublisherTrusted: r.PublisherTrusted, ProgramDescription: r.ProgramDescription, ProgramOriginalName: r.ProgramOriginalName}
@@ -295,7 +310,7 @@ func PairedPermission(action, resource string) bool {
 }
 
 func ValidPermissionTarget(t wire.PermissionTarget, validators Validators) bool {
-	return permissionString(t.Account, 128) && permissionString(t.Program, 4096) && (validators.NativeProgram != nil && validators.RemoteProgram != nil && (validators.NativeProgram(t.Program) || validators.RemoteProgram(t.Program))) &&
+	return permissionString(t.Account, 128) && permissionString(t.Program, 4096) && (validators.NativeProgram != nil && validators.RemoteProgram != nil && (validators.NativeProgram(t.Program) || validators.RemoteProgram(t.Program) || validators.BoxTarget != nil && validators.BoxTarget(t.Program))) &&
 		permissionString(t.Action, 128) && !strings.ContainsAny(t.Action, " \t") && permissionString(t.Resource, 1024)
 }
 
@@ -376,6 +391,31 @@ func ValidCatalogueContent(key, about string, content wire.CatalogueContent, val
 	}
 	if content.Slots == nil || len(content.Slots) > 32 {
 		return false
+	}
+	// The runtime pins a box's display on a question about the box (ASK-B1):
+	// a first-use question whose target is every box of that app, or a
+	// question naming that box in its box slot.
+	if box, rest, pinned, ok := catalogue.SplitBoxDisplay(content.Slots); pinned {
+		if !ok || validators.AskerProgram == nil || !validators.AskerProgram(box.Subject) {
+			return false
+		}
+		if key == catalogue.FirstUseKey {
+			if content.Permission == nil || len(content.Permission.Targets) == 0 || content.Permission.Targets[0].Program != box.AppSubject() {
+				return false
+			}
+		} else if !catalogue.AboutBox(key) || rest["box"] != box.Subject {
+			return false
+		}
+		content.Slots = rest
+	}
+	// The runtime pins a browser extension's display on the first-use
+	// question its call raised through the gateway window (inference ruling
+	// 39). The question's target is the browser program.
+	if _, rest, pinned, ok := catalogue.SplitExtensionDisplay(content.Slots); pinned {
+		if !ok || key != catalogue.FirstUseKey {
+			return false
+		}
+		content.Slots = rest
 	}
 	if key == catalogue.FirstUseKey {
 		if content.Permission == nil || !ValidPermissionRequest(*content.Permission, validators) {
@@ -481,7 +521,7 @@ func validateAskerProgram(details wire.QuestionDetails, program string, validato
 	}
 	q := details.Question.Question
 	if q.Outcome != wire.OperatorQuestionOutcomeFound || q.Record == nil || len(program) > 4096 || !utf8.ValidString(program) ||
-		!validators.NativeProgram(program) || strings.HasPrefix(program, validators.PackagedProgramPrefix) || q.Record.Asker != AskerDisplay(program) {
+		!validAsker(program, validators) || strings.HasPrefix(program, validators.PackagedProgramPrefix) || q.Record.Asker != AskerDisplay(program) {
 		return errors.New("asks: malformed asker program")
 	}
 	return nil

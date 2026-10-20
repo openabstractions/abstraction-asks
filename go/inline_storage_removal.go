@@ -87,7 +87,7 @@ func (a InlineStorageRemoval) valid() bool {
 		decoded, err := hex.DecodeString(s)
 		return len(s) == n && err == nil && hex.EncodeToString(decoded) == s
 	}
-	return a.Size >= 0 && validAskerProgram(a.Program) && a.Store == "runtime-content" &&
+	return a.Size >= 0 && validAskerProgram(a.Program) && (a.Store == "runtime-content" || a.Store == "oa-models") &&
 		strings.HasPrefix(a.Digest, "sha256:") && validHex(strings.TrimPrefix(a.Digest, "sha256:"), 64) &&
 		validHex(a.Observation, 64) && validHex(a.Occurrence, 32)
 }

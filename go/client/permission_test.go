@@ -2,19 +2,19 @@ package client
 
 import (
 	"context"
+	"github.com/openabstractions/abstraction-asks/go/typedpermission"
 	"os"
 	"path/filepath"
 	"testing"
 	"time"
 
-	asks "github.com/openabstractions/abstraction-asks/go"
 	wire "github.com/openabstractions/abstraction-asks/go/abstraction/asks/api"
 	rwire "github.com/openabstractions/abstraction-rights/go/abstraction/rights/api"
 )
 
 func permissionDetailsFixture() wire.TypedPermissionDetails {
 	effect := rwire.PermissionEffect{Subject: rwire.Subject{Account: "account", Program: filepath.Join(os.TempDir(), "typed-client.exe")}, Selections: []rwire.PermissionSelection{{Permission: rwire.PermissionKey{Action: "abstraction.credentials/read", ResourceProfile: "named-value@1"}, Selector: rwire.ResourceSelector{Kind: rwire.ResourceSelectorKindOne, Target: []byte("canonical")}}}}
-	return wire.TypedPermissionDetails{Question: wire.AttributedQuestion{Question: wire.OperatorQuestion{Outcome: wire.OperatorQuestionOutcomeFound, Record: &wire.RecordMetadata{ID: "question", Asker: "app", Key: asks.TypedPermissionKey, About: effect.Subject.Program, Text: "OA permission request", Options: []string{"allow", "refuse"}, Asked: time.Now().UTC().Format(time.RFC3339Nano)}}}, Effect: &effect, EffectDigest: asks.PermissionEffectDigest(effect), Origin: "application", Display: &wire.PermissionDisplay{Selections: []wire.PermissionDisplaySelection{{Operation: "Read secret", Target: "named secret", Disclosure: "Returns the raw value"}}}}
+	return wire.TypedPermissionDetails{Question: wire.AttributedQuestion{Question: wire.OperatorQuestion{Outcome: wire.OperatorQuestionOutcomeFound, Record: &wire.RecordMetadata{ID: "question", Asker: "app", Key: typedpermission.Key, About: effect.Subject.Program, Text: "OA permission request", Options: []string{"allow", "refuse"}, Asked: time.Now().UTC().Format(time.RFC3339Nano)}}}, Effect: &effect, EffectDigest: typedpermission.PermissionEffectDigest(effect), Origin: "application", Display: &wire.PermissionDisplay{Selections: []wire.PermissionDisplaySelection{{Operation: "Read secret", Target: "named secret", Disclosure: "Returns the raw value"}}}}
 }
 
 type permissionReader struct{ value wire.TypedPermissionDetails }
@@ -50,13 +50,13 @@ func TestTypedPermissionDetailsRejectMalformedAuthority(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			v := permissionDetailsFixture()
 			mutate(&v)
-			if _, err := ReadPermissionDetailsContext(context.Background(), permissionReader{v}, "account", "question"); err == nil {
+			if _, err := typedpermission.ReadPermissionDetailsContext(context.Background(), permissionReader{v}, "account", "question", nativePermissionValidators()); err == nil {
 				t.Fatal("malformed typed permission accepted")
 			}
 		})
 	}
 	v := permissionDetailsFixture()
-	out, err := ReadPermissionDetailsContext(context.Background(), permissionReader{v}, "account", "question")
+	out, err := typedpermission.ReadPermissionDetailsContext(context.Background(), permissionReader{v}, "account", "question", nativePermissionValidators())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -75,20 +75,23 @@ func TestTypedPermissionResponderDetailsPreserveActor(t *testing.T) {
 	actor := wire.AnswererResponder
 	v.Question.Question.AnsweredBy = &actor
 	v.Question.Answerer = filepath.Join(t.TempDir(), "assistant.exe")
-	read, err := ReadPermissionDetailsContext(t.Context(), permissionReader{v}, "account", "question")
+	read, err := typedpermission.ReadPermissionDetailsContext(t.Context(), permissionReader{v}, "account", "question", nativePermissionValidators())
 	if err != nil || read.Question.Answerer != v.Question.Answerer {
 		t.Fatal(read, err)
 	}
 	for _, bad := range []string{"", "relative.exe"} {
-		broken := ClonePermissionDetails(v)
+		broken, err := typedpermission.ClonePermissionDetails(v)
+		if err != nil {
+			t.Fatal(err)
+		}
 		broken.Question.Answerer = bad
-		if _, err := ReadPermissionDetailsContext(t.Context(), permissionReader{broken}, "account", "question"); err == nil {
+		if _, err := typedpermission.ReadPermissionDetailsContext(t.Context(), permissionReader{broken}, "account", "question", nativePermissionValidators()); err == nil {
 			t.Fatal("invalid actor", bad)
 		}
 	}
 	operator := wire.AnswererOperator
 	v.Question.Question.AnsweredBy = &operator
-	if _, err := ReadPermissionDetailsContext(t.Context(), permissionReader{v}, "account", "question"); err == nil {
+	if _, err := typedpermission.ReadPermissionDetailsContext(t.Context(), permissionReader{v}, "account", "question", nativePermissionValidators()); err == nil {
 		t.Fatal("operator carried responder actor")
 	}
 }

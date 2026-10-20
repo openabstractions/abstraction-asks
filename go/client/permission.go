@@ -2,12 +2,8 @@ package client
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"github.com/openabstractions/abstraction-asks/go/typedpermission"
-	identity "github.com/openabstractions/abstraction-identity"
-	"github.com/openabstractions/abstraction-identity/fileid"
-	"github.com/openabstractions/abstraction-identity/remote"
 	"time"
 
 	wire "github.com/openabstractions/abstraction-asks/go/abstraction/asks/api"
@@ -42,14 +38,8 @@ type PermissionOperator struct{ transport listen.FrameClient }
 func NewPermissionWithTransport(t listen.FrameClient) *PermissionClient {
 	return &PermissionClient{t.WithDefaults(35*time.Second, 1<<20)}
 }
-func NewPermission(endpoint string) *PermissionClient {
-	return NewPermissionWithTransport(listen.FrameClient{Endpoint: endpoint})
-}
 func NewPermissionOperatorWithTransport(t listen.FrameClient) *PermissionOperator {
 	return &PermissionOperator{t.WithDefaults(5*time.Second, 1<<20)}
-}
-func NewPermissionOperator(endpoint string) *PermissionOperator {
-	return NewPermissionOperatorWithTransport(listen.FrameClient{Endpoint: endpoint})
 }
 
 func checkedPermissionObservation(v wire.PermissionObservation, err error) (wire.PermissionObservation, error) {
@@ -117,30 +107,11 @@ func (c *PermissionClient) ObserveQuestionContext(ctx context.Context, id string
 	return v, nil
 }
 
-type PermissionDetailsReader interface {
-	ReadPermissionDetailsContext(ctx context.Context, id string) (wire.TypedPermissionDetails, error)
-}
-
-// ReadPermissionDetailsContext preserves the legacy authority reader.
-// Deprecated: authority presenters use typedpermission.ReadPermissionDetailsContext
-// with their explicit native Identity validators. Generic clients project data.
-func ReadPermissionDetailsContext(ctx context.Context, r PermissionDetailsReader, account, id string) (wire.TypedPermissionDetails, error) {
-	return typedpermission.ReadPermissionDetailsContext(ctx, r, account, id, typedpermission.Validators{PackagedProgramPrefix: identity.PackagedProgramPrefix,
-		RemoteProgram: remote.ValidSubjectProgram,
-		NativeProgram: fileid.ValidSubjectProgram,
-	})
-}
 func checkedPermissionDetails(v wire.TypedPermissionDetails, account, id string) (wire.TypedPermissionDetails, error) {
 	if v.Question.Question.Record != nil && v.Question.Question.Record.ID != id || account != "" && v.Effect != nil && v.Effect.Subject.Account != account {
 		return wire.TypedPermissionDetails{}, errors.New("asks: mismatched permission occurrence")
 	}
-	return ClonePermissionDetails(v), nil
-}
-func ClonePermissionDetails(v wire.TypedPermissionDetails) wire.TypedPermissionDetails {
-	raw, _ := json.Marshal(v)
-	var out wire.TypedPermissionDetails
-	_ = json.Unmarshal(raw, &out)
-	return out
+	return typedpermission.ClonePermissionDetails(v)
 }
 func (c *PermissionOperator) ReadPermissionDetailsContext(ctx context.Context, id string) (wire.TypedPermissionDetails, error) {
 	if err := ctx.Err(); err != nil {

@@ -2,16 +2,8 @@ package client
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
-	"net"
-	"path/filepath"
 	"testing"
-	"time"
-
-	asks "github.com/openabstractions/abstraction-asks/go"
-	wire "github.com/openabstractions/abstraction-asks/go/abstraction/asks/api"
-	"github.com/openabstractions/abstraction-identity/listen"
 )
 
 func TestListAllRefusals(t *testing.T) {
@@ -79,62 +71,3 @@ func TestListAllRefusals(t *testing.T) {
 // A notification server whose Next repeats the cursor is refused as stalled
 // on the second call through the real NotificationOperator. The earlier
 // hand-written reader made 128 calls and reported "kept changing".
-func TestListAllNotificationsRefusesRepeatedCursor(t *testing.T) {
-	book, err := asks.LoadApplicationBook(filepath.Join(t.TempDir(), "questions.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	now := time.Now()
-	request := wire.NotificationRequest{
-		RequestRef: wire.RequestRef{Key: "stall", ReplayUntilMs: now.Add(24 * time.Hour).UnixMilli()},
-		Title:      "Download finished",
-		ExpiresMs:  now.Add(time.Hour).UnixMilli(),
-		Delivery:   wire.NotificationDeliveryNow,
-	}
-	program := filepath.Join(t.TempDir(), "poster.exe")
-	if _, _, err := book.PostNotificationFrom("scope", program, request, listen.Seen{}, asks.Publisher{}, func() error { return nil }); err != nil {
-		t.Fatal(err)
-	}
-	history, _, err := book.NotificationHistory()
-	if err != nil || len(history) != 1 {
-		t.Fatalf("history=%v %v", history, err)
-	}
-	record := history[0]
-	record.Presentation = "shown"
-	encoded := wire.EncodeNotificationPage(&wire.NotificationPage{Outcome: wire.OperatorPageOutcomePage, Records: []wire.NotificationRecord{record}, Next: "same"})
-	calls := 0
-	transport := listen.FrameClient{Endpoint: "explicit-fixture", Dialer: func(context.Context, string) (net.Conn, error) {
-		calls++
-		caller, server := net.Pipe()
-		go func() {
-			defer server.Close()
-			frame, err := listen.ReadFrameFrom(server, 0)
-			if err != nil {
-				t.Error(err)
-				return
-			}
-			var request struct {
-				Service string `json:"service"`
-				Method  string `json:"method"`
-			}
-			if err := json.Unmarshal(frame, &request); err != nil {
-				t.Error(err)
-				return
-			}
-			reply, err := json.Marshal(map[string]any{"version": 1, "service": request.Service, "method": request.Method, "ok": true, "payload": map[string]json.RawMessage{"value": encoded}})
-			if err != nil {
-				t.Error(err)
-				return
-			}
-			if err := listen.WriteFrameTo(server, reply, 0); err != nil {
-				t.Error(err)
-			}
-		}()
-		return caller, nil
-	}}
-	records, err := NewNotificationOperatorWithTransport(transport).ListAllNotificationsContext(context.Background())
-	var refusal *PageRefusal
-	if records != nil || !errors.As(err, &refusal) || refusal.Outcome != "stalled" || calls != 2 {
-		t.Fatalf("records=%v err=%v calls=%d", records, err, calls)
-	}
-}

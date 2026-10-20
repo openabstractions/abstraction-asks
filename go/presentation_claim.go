@@ -33,13 +33,15 @@ type PresentationClaim struct {
 
 var ErrPresentationBusy = errors.New("asks: presentation slot is held")
 
+var errInvalidPresentationSession = errors.New("asks: invalid presentation session")
+
 // ClaimPresentation selects one automatic popup per authenticated session.
 // Live waits precede other pending questions. Equal timestamps keep Book order.
 func (b *Book) ClaimPresentation(session PresentationSession, exact ...string) (PresentationClaim, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if !b.presentationSessionValid(session) {
-		return PresentationClaim{}, errors.New("asks: invalid presentation session")
+		return PresentationClaim{}, errInvalidPresentationSession
 	}
 	now := b.clock()
 	b.prunePopupRates(now)
@@ -93,7 +95,7 @@ func (b *Book) ClaimPresentation(session PresentationSession, exact ...string) (
 			}
 			continue
 		}
-		if !b.presentationPending(record, now) || !AutomaticNativeQuestion(record.Key) || b.presentationSeen[session][record.ID] {
+		if !b.presentationPending(record, now) || !automaticNativeRecord(record) || b.presentationSeen[session][record.ID] {
 			continue
 		}
 		program := b.popupRequester(record)
@@ -123,6 +125,7 @@ func (b *Book) ClaimPresentation(session PresentationSession, exact ...string) (
 		b.presentationClaims = make(map[PresentationSession]PresentationClaim)
 	}
 	b.presentationClaims[session] = claim
+	b.presentationChanged(session)
 	return claim, nil
 }
 
@@ -156,6 +159,7 @@ func (b *Book) ReleasePresentation(session PresentationSession, token string, sh
 	defer b.mu.Unlock()
 	if current, ok := b.presentationClaims[session]; ok && current.Token == token && b.clock().Before(current.Expires) {
 		delete(b.presentationClaims, session)
+		b.presentationChanged(session)
 		if shown {
 
 			if b.presentationSeen == nil {
@@ -180,6 +184,19 @@ func (b *Book) presentationPending(record *Record, now time.Time) bool {
 	return record.Pending() && now.Before(record.Asked.Add(b.lifetimeOf(record.Key)))
 }
 
+// A PROGRAM review without an application name belongs in Permissions
+// (architect ruling 2026-11-29, section 4). It is still pending in the Book.
+func automaticNativeRecord(record *Record) bool {
+	if record.Key != ProgramReviewKey {
+		return AutomaticNativeQuestion(record.Key)
+	}
+	if record.AskerProgram != "" || record.Content == nil || record.Content.Slots["occurrence"] != record.About {
+		return false
+	}
+	facts, err := ProgramReviewFactsFromSlots(record.Content.Slots)
+	return err == nil && facts.NamesApplications()
+}
+
 func (b *Book) presentationPrecedes(a, other *Record) bool {
 	waiting, otherWaiting := b.liveWaits[a.ID] > 0, b.liveWaits[other.ID] > 0
 	if waiting != otherWaiting {
@@ -195,6 +212,9 @@ func (b *Book) explicitPresentation(record *Record, now time.Time) bool {
 func (b *Book) presentationRenewable(claim PresentationClaim, record *Record, now time.Time) bool {
 	if claim.explicit {
 		return b.explicitPresentation(record, now)
+	}
+	if record.Key == ProgramReviewKey && !automaticNativeRecord(record) {
+		return false
 	}
 	return b.presentationPending(record, now) || claim.providerCompletion && record.Option == "allow" && record.AnsweredBy == AnsweredByOperator
 }

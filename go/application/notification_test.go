@@ -75,7 +75,7 @@ func liveNotifications(t *testing.T, b *asks.Book, enable bool) *notificationFix
 			t.Error("notification host did not drain")
 		}
 	})
-	f.poster, f.operator = client.NewNotification(endpoint), client.NewNotificationOperator(endpoint)
+	f.poster, f.operator = client.NewNotificationWithTransport(listen.FrameClient{Endpoint: endpoint}), client.NewNotificationOperatorWithTransport(listen.FrameClient{Endpoint: endpoint})
 	return f
 }
 
@@ -109,8 +109,7 @@ func TestNotificationActionReachesPosterAfterRestart(t *testing.T) {
 	shown := records[0]
 	waited := make(chan wire.NotificationObservation, 1)
 	go func() {
-		waiting, _ := f.poster.WithTimeout(5 * time.Second)
-		r, _ := waiting.ObserveContext(ctx, q.RequestRef, 3000)
+		r, _ := f.poster.ObserveContext(ctx, q.RequestRef, 3000)
 		waited <- r
 	}()
 	time.Sleep(30 * time.Millisecond)

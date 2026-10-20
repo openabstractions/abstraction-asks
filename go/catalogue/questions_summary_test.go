@@ -43,10 +43,10 @@ func TestQuestionSummaryCoversTheCatalogue(t *testing.T) {
 }
 
 func TestQuestionSummaryDisplaySlots(t *testing.T) {
-	folder, _ := Find("opencode.project.edit")
+	folder, _ := Find(BoxFolderChangeKey)
 	host, _ := Find("download.reach")
 	for _, value := range []string{`C:\Users\person\site`, "/home/person/site", `C:\Users/person\site/`, "site"} {
-		if got := folder.Summary(value); got != "Asked to edit files in site" {
+		if got := folder.Summary(value); got != "Asked to change files in site" {
 			t.Errorf("folder %q summary %q", value, got)
 		}
 	}
@@ -56,7 +56,7 @@ func TestQuestionSummaryDisplaySlots(t *testing.T) {
 		}
 	}
 	for _, value := range []string{"", "/", `C:\`, `\\`, ".", "..", "https://person:secret@example.com/private", "folder\nprivate", "folder\u202eprivate", string([]byte{0xff}), strings.Repeat("x", maxSlot+1)} {
-		if got := folder.Summary(value); got != "Asked to edit files in a folder" {
+		if got := folder.Summary(value); got != "Asked to change files in a folder" {
 			t.Errorf("unsafe folder %q summary %q", value, got)
 		}
 	}

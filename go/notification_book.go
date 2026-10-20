@@ -61,9 +61,6 @@ type notifierDay struct {
 	Posts int64 `json:"posts"`
 }
 
-func notificationLine(s string, limit int) bool { return typedpermission.NotificationLine(s, limit) }
-func notificationBody(s string) bool            { return typedpermission.NotificationBody(s) }
-
 // ValidOperationID reports the job operation id grammar a notification may
 // reference: 1..128 lowercase ASCII letters, digits and '-' (JOB-A13).
 func ValidOperationID(s string) bool { return typedpermission.ValidOperationID(s) }
@@ -137,7 +134,7 @@ func validateNotificationPartition(f book) error {
 	}
 	programs := map[string]bool{}
 	for _, n := range f.Notifiers {
-		if !validAnswerer(n.Program) || programs[n.Program] || n.LastMs <= 0 || n.LastMs > f.ChoiceTimeMs || len(n.Recent) > MaxNotificationsPerHour || len(n.Days) == 0 || len(n.Days) > notificationAuditDays {
+		if !validAsker(n.Program) || programs[n.Program] || n.LastMs <= 0 || n.LastMs > f.ChoiceTimeMs || len(n.Recent) > MaxNotificationsPerHour || len(n.Days) == 0 || len(n.Days) > notificationAuditDays {
 			return errors.New("asks: invalid notifier")
 		}
 		if !slices.IsSorted(n.Recent) || len(n.Recent) > 0 && (n.Recent[0] <= 0 || n.Recent[len(n.Recent)-1] > n.LastMs) {
@@ -246,7 +243,7 @@ func (b *Book) nativePostNotificationFrom(native *nativeApplicationOwner, scope,
 	if native != nil {
 		program = native.Subject.Program
 	}
-	if !b.application || !ValidRequestKey(scope) || !validAnswerer(program) || !ValidNotificationRequest(q) {
+	if !b.application || !ValidRequestKey(scope) || !validAsker(program) || !ValidNotificationRequest(q) {
 		return wire.NotificationObservation{Outcome: wire.NotificationOutcomeInvalid}, nil, nil
 	}
 	// The stored request is the fingerprinted one: no actions encode as an
@@ -502,7 +499,7 @@ func (b *Book) decideNotification(find func(*book) (int, error), ref *wire.Reque
 // WithdrawProgramNotifications withdraws every live notification of one bound
 // program, for an operator after the person turned its notifications off.
 func (b *Book) WithdrawProgramNotifications(program, actor string, authorize func() error) (int64, []string, error) {
-	if !b.application || !validAnswerer(program) || !validAnswerer(actor) {
+	if !b.application || !validAsker(program) || !validAnswerer(actor) {
 		return 0, nil, ErrNoRecord
 	}
 	b.mu.Lock()

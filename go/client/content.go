@@ -40,14 +40,6 @@ func validateContent(result QuestionContent) error {
 	return typedpermission.CheckContent(result, nativePermissionValidators())
 }
 
-// ReadContentContext preserves the explicit older-service fallback. Absent
-// content never triggers English recovery; existing authority compatibility
-// remains solely in ReadAskerContext.
-// Deprecated: use typedpermission.ReadContentContext at the authority presenter.
-func ReadContentContext(ctx context.Context, reader DetailsReader, account, id string) (QuestionContent, error) {
-	return typedpermission.ReadContentContext(ctx, reader, account, id, nativePermissionValidators())
-}
-
 func (c *Operator) ListAnswerContentsContext(ctx context.Context, cursor string, limit int64) (AnswerContentPage, error) {
 	if err := ctx.Err(); err != nil {
 		return AnswerContentPage{}, err

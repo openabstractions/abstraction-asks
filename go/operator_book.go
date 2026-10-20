@@ -41,6 +41,48 @@ func (b *Book) ApplicationHistoryScoped() ([]ScopedApplicationRecord, string, er
 	if err != nil {
 		return nil, "", err
 	}
+	return scopedApplicationHistory(f)
+}
+
+// ResponderObservationSnapshot is a single Book read for the responder's
+// own list authorization. Storage, waiter membership and revision come
+// from the same observation. ChoicesAvailable records a usable clock.
+type ResponderObservationSnapshot struct {
+	Questions        []ScopedApplicationRecord
+	LiveWaits        map[string]bool
+	Choices          []ChoiceCandidate
+	ChoicesAvailable bool
+	Revision         string
+}
+
+// ResponderObservation reads the sources of the three responder lists.
+// The caller must enforce each list's admission and per-record authorization.
+func (b *Book) ResponderObservation() (ResponderObservationSnapshot, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if !b.application {
+		return ResponderObservationSnapshot{}, errors.New("asks: application Book required")
+	}
+	f, err := b.readApplication()
+	if err != nil {
+		return ResponderObservationSnapshot{}, err
+	}
+	result := ResponderObservationSnapshot{LiveWaits: make(map[string]bool, len(b.liveWaits))}
+	for id := range b.liveWaits {
+		result.LiveWaits[id] = true
+	}
+	if now := f.choiceTime(b.clock().UnixMilli()); now > 0 {
+		// The ListChoices read uses this effective clock. Observe is
+		// read-only, so apply expiry to the snapshot in memory.
+		f.collectChoices(now)
+		result.Choices = sharedChoiceCandidates(f)
+		result.ChoicesAvailable = true
+	}
+	result.Questions, result.Revision, err = scopedApplicationHistory(f)
+	return result, err
+}
+
+func scopedApplicationHistory(f book) ([]ScopedApplicationRecord, string, error) {
 	raw, err := json.Marshal(&f)
 	if err != nil {
 		return nil, "", err

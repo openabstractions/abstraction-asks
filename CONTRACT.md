@@ -54,16 +54,13 @@ question catalogue, and a worked `Ask` and `Observe` call.
 | Authority display | The pure `go/typedpermission` owner verifies effect digests, immutable occurrence/account binding, native attribution and catalogue presentation. Server and presenters supply Identity's actual native/remote validators; missing composition refuses. |
 | Catalogue | `go/catalogue` owns the existing question table and rendering. Native evidence and Book state remain receiving responsibilities. |
 | Retained choice/notification replies | The existing immutable record, publisher, answerer and state/payload consistency checks share the pure presentation owner. They read no live eligibility, grant no authority and record no answer. Request admission remains with the receiving service. |
-| Deprecated reader helpers | Deprecated `client.ReadAskerContext`, `ReadDetailsContext`, `ReadContentContext` and `ReadPermissionDetailsContext` preserve their published behavior as thin forwards. Their replacements are the explicit `typedpermission` readers with native validator composition. New native callers use those replacements. The removal set is W2-02b under CONV-V1. |
+| Authority readers | The explicit `typedpermission` readers `ReadAskerContext`, `ReadDetailsContext`, `ReadContentContext` and `ReadPermissionDetailsContext` take the caller's native validator composition. |
 
 ## Reading this page
 
 The conventions every OA contract carries are stated once in [CONVENTIONS.md](https://github.com/openabstractions/abstractions/blob/main/idl/CONVENTIONS.md); a rule here that applies one cites its `CONV-` id.
 
-The key words "MUST", "MUST NOT", "REQUIRED", "SHALL", "SHALL NOT", "SHOULD",
-"SHOULD NOT", "RECOMMENDED", "MAY" and "OPTIONAL" in this page are to be
-interpreted as described in RFC 2119 and RFC 8174, when, and only when, they
-appear in all capitals, as shown here.
+Key words follow idl/CONVENTIONS.md.
 
 A rule id such as `ASK-A1` is declared once, in bold brackets before its
 title, at the head of the rule it names; tests and refusals cite it the same
@@ -181,43 +178,17 @@ idempotency key admits a new question on the next `Ask`, so a requester
 still waiting is asked again. An answered question never expires. Expiry
 records no answer and writes no rule. An operator UI MUST stop presenting a
 question once it expires, and it learns that from its re-read (ASK-O6).
-Expiry uses `unknown` and leaves no tombstone because `gone` means a person
-dismissed the question and its key never admits again (ASK-A4). A tombstone
-per expiry would also silence the runtime's first-use question after 16
-expiries and spend the 4096-admission bound (ASK-P2).
-
-The default follows the consent requests shaped like this one, where the
-requester is refused at once and asks again later. RFC 8628 device
-authorization requires an `expires_in` for every request, and its example
-is 1800 seconds (<https://www.rfc-editor.org/rfc/rfc8628>, §3.2). GitHub
-defaults it to 900 seconds
-(<https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/authorizing-oauth-apps>).
-Microsoft Entra gives the user 15 minutes by default
-(<https://learn.microsoft.com/en-us/entra/identity-platform/v2-oauth2-device-code>).
-OpenID CIBA requires `expires_in` too, with an example of 120 seconds
-(<https://openid.net/specs/openid-client-initiated-backchannel-authentication-core-1_0.html>,
-§7.3). After expiry each answers `expired_token`, and the client starts a
-new request, which is the behavior this rule gives a requester. In-context
-prompts end with the request that raised them and carry no clock of their
-own. Chromium cancels a pending permission request when its page navigates
-or its tab closes and records it as ignored
-(`components/permissions/permission_request_manager.cc`). Apple's
-`AVCaptureDevice.requestAccess` documents no timeout; the completion
-handler runs when the person answers. Android's `requestPermissions`
-documents no expiry, and the platform may deny automatically
-(<https://developer.android.com/training/permissions/requesting>). A
-Windows UAC consent prompt closes without elevation after a timeout; only
-community reports state it, at two to five minutes, and no Microsoft
-documentation of the value was found. An OA question outlives its request,
-since the requester was refused at once, so it takes the out-of-band
-default: 15 minutes, the value two deployed device-flow services chose.
+Expiry uses `unknown` and leaves no tombstone. The 15-minute default and
+the rejected tombstone are recorded in
+[HISTORY.md](HISTORY.md#design-records) (HP8 follow-up 3).
 
 **[ASK-A8] A script host's question says its publisher covers the host.**
 A signed script host verifies as its publisher's program, and the code that
-asks is the script it runs. Identity keeps the one reviewed list of shared
-interpreters keyed on the recorded original file name, compared without case
-(identity ID-I1, `SharedInterpreterName`); this package reads it through
-`ScriptHostSubject` and keeps the sentence. The exported `ScriptHost` is
+asks is the script it runs. Identity keeps the one reviewed list of script hosts,
+shared interpreters and shared command-line clients, keyed on the recorded
+original file name, compared without case (identity ID-I1,
+`ScriptHostProgram`); this package reads it through `ScriptHostSubject` and
+keeps the sentence. The exported `ScriptHost` is
 deprecated and is removed in the asks application window (W2-02a). An
 operator UI that shows a question whose
 recorded program `ScriptHostSubject` reads as a shared interpreter, with a
@@ -288,8 +259,8 @@ same key and content to reach the same record. Generated and handwritten
 clients MUST NOT retry automatically.
 
 **[ASK-W3] Call budgets.** The Go client MUST default to a five-second
-budget for the whole call; `WithTimeout` MAY choose a positive budget up to
-35 seconds on a copy of the client. Caller context and a configured timeout
+budget for the whole call; a caller MAY construct it from a transport whose
+`Timeout` is a positive budget up to 35 seconds. Caller context and a configured timeout
 compose by taking the earlier deadline. The host MUST admit at most 32
 simultaneous calls, each bounded to 35 seconds.
 
@@ -407,6 +378,14 @@ writes the permit rule on `allow` and an exact deny rule on `never`;
 `ApplyFirstUseAllow`, which derives the complete rule from the actual Book
 occurrence and commits durable completion with its permits (RIGHTS-O10).
 
+When a non-provider operator Allow reaches the first-use Rights edit and
+fails without a revision conflict, the runtime can release it after the
+report ends. The same attempt MUST have affirmative `DeferredUnsaved`
+proof (RIGHTS-R23). The runtime MUST recheck operator admission and confirm
+under the Book lock that both completion receipts are absent. An existing or
+unreadable receipt keeps the Allow. A provider Allow remains for its
+connection's own retry.
+
 An answered question replays for a later refusal of the same program,
 action and resource, with two exceptions, where the runtime MUST release
 the answered question, removing it and its admission without a tombstone
@@ -414,11 +393,11 @@ as expiry does (ASK-A7), and admit the question again under the same key.
 An `allow` whose delegated effect was `applied` (ASK-R4), or whose operator
 effect has rights-owned durable completion (RIGHTS-O10), is asked again,
 since a refusal means its permit no longer holds, revoked or expired. An
-`allow` whose effect conflicted or failed keeps its record, as does an
-operator's `allow` whose rule has never completed. Its failed write remains
-available for explicit Retry. Historical unmarked operator Allows retain
-Retry/Dismiss behavior; completion is never inferred from matching rules or
-descriptive reasons. A `refuse` means "not this time"
+`allow` whose delegated effect conflicted or failed keeps its record.
+Operator failures keep the answer for explicit Retry or Dismiss unless the
+first-use release rule above applies. Historical unmarked operator Allows
+retain Retry/Dismiss behavior. The operator's own durable receipt establishes
+completion. A `refuse` means "not this time"
 and is asked again once 10 minutes have passed since it was answered, so a
 person is asked at most that often per program and question. A `never`
 stands as its deny rule and is never asked again. The refusal that leads to
@@ -429,12 +408,19 @@ so a replacement answer under the same key cannot be removed. A paired input or 
 `content.write` and `content.read`, so both are decided: it is released
 when either reads `not_granted` and neither is denied or unavailable.
 
-**[ASK-R3] Delegated first-use answering is exact and expiring.** A runtime
-MAY configure `QuestionResponder` with trusted service callbacks. Only a
+**[ASK-R3] Delegated first-use answering is exact and expiring.**
+In this preview the OA runtime refuses
+delegated first-use and typed permission answers, including a replay. Those
+questions stay with the person.
+
+A runtime MAY configure `QuestionResponder` with trusted service callbacks. Only a
 same-account Program peer with a current exact permit for
 `abstraction.asks/question.answer`, or an enrollment (ASK-R5), may see or
 choose an option, and only on a routine question (ASK-R6) while it runs no
-foreign code (ASK-R7). The resource
+foreign code (ASK-R7). The caller check runs before the Book read. The check
+in the edit still decides the exact delegation for the retained question. When
+the edit reaches no record check, the caller check runs again before the reply.
+An `answered` reply remains final. The resource
 is `FirstUseAnswerResource(program, action, resource, option)`. For every
 previously representable tuple it preserves the exact `first-use@1:` bytes:
 compact `encoding/json` encoding of those four strings in order, each program
@@ -466,13 +452,14 @@ and file checks cover what one vendor controls beside its app: a signed
 helper it ships and a hard link to the app's own executable. A host adds the
 parties its current trusted relationships name through
 `AnswerCheck.PartyWithRelated`, compared by the same rules. The OA runtime
-names each enrolled agent application that holds a current
-`abstraction.facade/application.message` permit to the target's agent
-application, or that the target holds one to: paired assistants never answer
-each other's questions, under an exact delegation or an enrollment, and the
-question stays with the person. Ending the permit in both directions ends the
-relationship for the next answer. Relationships come only from the host's
-current permits and enrollments, and metadata the host cannot read refuses.
+keeps questions about a connector with the person. It also refuses delegated
+answering while either of two distinct enrolled agent programs holds a current
+`abstraction.facade/application.message` permit to the other's application.
+The runtime uses the complete current Applications enrollment facts and one
+Rights revision for the permit decisions. Missing, stale, changed or unreadable
+facts refuse. The runtime applies these checks in listing and answering, and
+again before an exact or enrolled first-use permission effect. A connector
+cannot use either kind of answering grant (ASK-R15).
 An operator sets the
 responder's exact rule with `SetRuleFor` and a nonzero expiry; revocation and
 expiry take effect at the next decision. This check rejects an application
@@ -481,8 +468,13 @@ same-account profile, it does not prevent a hostile peer with direct write
 access to the runtime's state directory from tampering with the Book or
 rights file; OS isolation is a separate boundary (RIGHTS-R15).
 
-**[ASK-R4] Answer and resource permission are separate commits.** A first
-delegated `allow` records the choice, then attempts one exact target permit
+**[ASK-R4] Answer and resource permission are separate commits.** A first-use
+or typed permission question answered by the person uses the usual
+permission effect. In this preview the OA runtime refuses both delegated
+options before an answer or effect is saved. The delegated effect rules below
+describe prior answers and their retained permits.
+
+A first delegated `allow` records the choice, then attempts one exact target permit
 through the current rights policy revision. The policy edit MUST recheck
 caller liveness and delegation expiry inside its atomic edit. A concurrent
 rights change MUST conflict, and no stale grant may land. Under an exact
@@ -507,6 +499,9 @@ forbidden. The application MUST retry its original refused operation: only
 that operation's fresh rights decision permits it.
 
 **[ASK-R5] An enrolled answerer answers every app's routine questions.**
+In this preview the OA runtime retains enrollment records. Delegated attempts
+to answer permission questions or shared choices read `forbidden`.
+
 The person enrolls an answerer with one yes (VISION 2026-10-03, "The
 0.4.0 rights slice"): an operator writes a permit for
 `abstraction.asks/question.answer` on the resource `apps`, subject the
@@ -531,6 +526,8 @@ on every `ListAnswerable` record and option and inside the edit of every
 question is the runtime's own first-use question; its tier is routine
 (ASK-R6); the answerer is no party to it (ASK-R3's parties); and the
 answerer runs no foreign code (ASK-R7). A check that cannot be made refuses.
+`ListAnswerable` checks its caller before the Book and again before every reply
+after the read, including an empty page, `gap` or `unavailable`.
 Question text and program names come from applications and decide nothing
 here: the service computes the tier from the question's action and
 resource. An answerer answers only its own runtime's questions. The same
@@ -538,8 +535,9 @@ enrollment also answers the options applications share in ordinary choices
 (ASK-R9), and the warning names them, says that an answer to an app choice
 cannot be undone, and states ASK-R9's known limit.
 
-**[ASK-R6] A first-use question's tier comes from one table.** A
-first-use question takes the tier of the permission it decides, from
+**[ASK-R6] A first-use question's tier comes from one table.** A permission
+question of any tier stays with the person in the OA preview. A first-use
+question takes the tier of the permission it decides, from
 `grants.FirstUseTier` (abstraction-facade `go/grants/tiers.go`), the one
 table the runtime and the operator UI both read. Routine: `complete` on a
 model server OpenAbstractions runs on this machine: a native provider
@@ -561,12 +559,26 @@ this machine that OpenAbstractions does not run. Any permission of
 `abstraction.asks` or `abstraction.rights` is administrative too. Every other first-use permission
 is sensitive. Only a routine question is answerable by an answerer under
 any grant, an exact delegation included; every other is refused to every
-answerer and stays with the person.
+answerer and stays with the person. A question about a box (ASK-B1), a
+first-use question whose target is a box and a question that gives a box a
+folder, a network host or a run outside it among them, is never routine
+whatever its permission's tier (`PersonOnly`). Neither is a first-use
+question that lets a script host complete on a model server
+(architect ruling 40, 2026-11-24): a program on
+identity's reviewed list, an interpreter or a shared command-line client
+such as `curl.exe`, read with the publisher evidence the record holds. A
+first-use record kept without its permission is read from its key, about
+and text. Such a question, the Permissions page's Allow on it and a key
+minted for the program show the script-host warning `ScriptHostWarning`
+gives: "Allow any script that runs <host> to use your models? This covers
+every <host> script, including ones you run later.", where <host> names the
+host by its trusted original file name, else its file name.
 
 **[ASK-R7] An answerer is a program that runs no foreign code.** The
-answerer is the subject program the service binds from the answering peer:
-for OpenCode, OpenCode's own executable, which loads the OA client into its
-process. This package owns the answerer rule (`AnswererRule`, asks P0-2): a
+answerer is the subject program the service binds directly from the answering
+peer. The OA runtime refuses connector-bound answering (ASK-R15).
+In this preview the OA runtime refuses every delegated permission answer.
+This package owns the answerer rule (`AnswererRule`, asks P0-2): a
 host composes it from its account, its own program and its operator
 programs, and keeps only the rights reads (a current enrollment, an exact
 delegation) and whether the question is routine (ASK-R6). `AnswererRule.Answerer` refuses another account,
@@ -587,11 +599,17 @@ nothing and cannot override native classification. Unavailable declaration
 metadata refuses as unavailable. The published `AnswererRule` fields and
 `Answerer` call remain compatible; the directory owns declaration availability.
 `Host.EnableResponderPreparation` composes the outer metadata refresh after
-native caller admission and before responder Book reads/edits. Every responder
-entry prepares freshly, including lists, answers/replay, shared choices and
-RequestAnswering. Nested authorizers and effects carry that operation context
-and use atomic facts; failed preparation is unavailable. Existing nil-configured
-hosts retain their behavior. Facade composes this through its existing RightsPolicy.
+native scope and argument checks. Every responder entry prepares freshly. Facade
+uses its existing RightsPolicy. Asks then rechecks the bound peer and the call
+context and invokes `Host.EnableResponderAdmission` before any Book read or
+edit. The OA runtime installs it through Facade's `QuestionResponderAdmission`.
+Responder-wait uses its existing enrollment callback (ASK-R14). Existing hosts
+may leave the new callback unset. The caller check reports `forbidden` for
+`ErrResponderForbidden`. Preparation failure and other caller-check errors
+report `unavailable`. A cancelled call keeps its transport outcome. A refused
+reply carries no record, cursor, effect or target decision. The runtime binds
+each call anew. Nested authorizers and effects carry its prepared context and
+the existing per-record and final effect checks decide the grant.
 `AnswerCheck.Party`, or `PartyWithRelated` with the host's current related
 parties, then applies ASK-R3's party rule.
 Programs compare by the shared subject-program rules
@@ -616,11 +634,29 @@ named by its original file name. One shared table
 (`scripthostcases`) runs through every caller's tests, its rows marking a
 script host and a program that runs foreign code (stock OpenCode as a Bun
 standalone executable, an Electron program with `RunAsNode` on), and the answerer rule's
-table (`TestAnswererRuleTable`) runs without a runtime. An unsigned,
-renamed interpreter on macOS or Linux carries no name this check reads; that
-gap stays open until app registration reads a declared `script_host` role
-(TODO, after 0.4.0). This is a boundary between cooperating programs of one
+table (`TestAnswererRuleTable`) runs without a runtime. The gap is open:
+the script-host check reads a signed original file name, and an unsigned
+interpreter copied under another name is not caught. Ruling 40
+(decisions/RULINGS-2026-11-24-backlog-batch.md) keeps that check and does
+not close the gap. This is a boundary between cooperating programs of one
 account (RIGHTS-R15).
+
+**[ASK-R15] The OA runtime refuses connector-bound answering.** An
+OpenAbstractions connector is the shared MCP gateway, an agent app's
+helper, or another program the runtime's own trusted signer signed other
+than the runtime and the operator programs. Responder lists, both answer
+methods and responder-wait use `forbidden` before reading the Book. The
+enrollment request and `permission@1` enrollment request and observation use
+their existing `forbidden` outcomes.
+The runtime raises no new question for a connector and leaves existing
+questions and permissions to their current person and policy controls.
+
+Launcher proof remains in responder binding and its responder-wait
+diagnostic. Identity uses the runtime's own snapshot to bind the connector's
+parent, pins it, and checks that it is still running and was created before
+the connector (identity ID-S2). Its account, program and publisher or Windows
+package evidence may explain a refused binding. A successful binding or an
+existing enrollment grants the connector no answering authority.
 
 **[ASK-S1] A system-access question is the person's, once, and writes no
 rule.** `system.securitylog.read` is the question a runtime admits as itself,
@@ -810,8 +846,8 @@ Tests: `TestSetupFactsStrictDecodedRows`,
 `TestSetupQuestionPresenterUsesRetainedFactsAndExactOccurrence` (Panel).
 
 **[ASK-O17] Only the person answers through an operator.** The runtime
-composes `EnableOperatorAnswers`. `AnswerQuestion`, `AnswerQuestionIfPending`
-and `AnswerPermissionIfPending` then also pass it, before the edit and again
+composes `EnableOperatorAnswers`. `AnswerQuestion`, `AnswerQuestionIfPending`,
+`AnswerPermissionIfPending` and operator `AnswerChoice` then also pass it, before the edit and again
 inside it: the Panel window, the Asks presenter that draws the person's
 popups, and an exempt elevated caller (rights RIGHTS-O17) answer; every other
 operator program, the command line's `questions answer` included, is
@@ -826,8 +862,62 @@ OS-like consent presentation with Allow and Not now; closing means Not now.
 No responder lists or answers it, and it is runtime-bound (ASK-S1): a restart
 withdraws it while pending. The runtime acts only on an operator Allow
 recorded on that exact occurrence before the request expires.
+The runtime-only question `messages.full_tools` is the S5 promotion
+(abstraction-facade Messages RequestFullTools,
+decisions/RULING-2026-11-28-s5-promotion.md): "Let {sender}'s messages (chat
+'{senderchat}') use all of {receiver}'s tools in this conversation (chat
+'{receiverchat}')?" with Allow for this conversation (`allow`) and Not now
+(`not_now`), OS-like consent, runtime-bound. `PersonOnly` holds for it, so no
+responder lists, answers or is woken for it. The runtime acts only on an
+operator Allow on that exact occurrence, and the answer writes no Rights
+rule.
+The runtime-only question `engine.install` comes before the runtime declares
+a Catalog engine package whose publisher is not OpenAbstractions (ruling
+46.4, batch-2 ruling 4.1 of 2026-12-05): "Install the {engine} engine from
+{publisher}?" with Install (`install`) and Not now (`not_now`), OS-like
+consent, runtime-bound. `PersonOnly` holds for it. The runtime declares the
+package only on an operator Install on that exact occurrence before the
+request expires.
 Tests: `TestCommandLineGrantWaitsForThePerson`,
-`TestWithdrawRuntimeBoundAtStartup`.
+`TestWithdrawRuntimeBoundAtStartup`,
+`TestMessagesFullToolsOnlyThePersonAllowsOneThreadFor24Hours`,
+`TestMessagesFullToolsThroughTheRuntimeOnlyThePanelAllows` (serve).
+
+**[ASK-O18] Operators observe changes.** `operator@1` `Observe(cursor,
+wait_ms)` MUST return an `OccurrenceChangePage` holding, in commit order, each
+change after `cursor` to an occurrence `ListQuestions`, `ListPermissions` or `ListChoices` lists: its
+admission (`pending`), its answer or dismissal (`answered`), the landing of an
+answered Allow's rights rule (`enforced`), its withdrawal or release
+(`withdrawn`) and its expiry (`expired`). Each `OccurrenceChange` names the
+occurrence's id, its `OccurrenceKind` (`question`, `permission` or `choice`)
+and its `OccurrenceState`, and the operator reads the occurrence through the
+read its kind names. An empty cursor returns every pending occurrence. The call returns at
+once when changes are ready, and otherwise waits at most `wait_ms`
+(0..30000) on the Book's change notifications; an expiry that falls due during
+the wait is stored and returned. Operator authorization (ASK-O1) is rechecked
+after every read and before changes return. A cursor older than the retained
+changes or from another host epoch reads `gap`, and the operator restarts with
+an empty cursor. `notification-operator@1` `Observe(cursor, wait_ms)` follows
+the same rules for notifications: it returns each changed occurrence as it
+stands, with its presentation token, and the ids of those no longer retained;
+an empty cursor returns every scheduled and posted notification. Only the
+trusted effect owner reports `enforced`, after reading the rule's durable
+completion receipt. `presenter@1` `ObserveLease(lease, cursor, wait_ms)`
+waits while another lease holds the caller's session slot: `released` once it
+is free, `stale` once the named occurrence is no longer presentable, and
+`busy` when the wait ends. Waiting changes nothing.
+Tests: `TestOperatorObserveReportsAdmissionAnswerAndEnforced`,
+`TestNotificationOperatorObserve`, `TestObserveLeaseWaitsForRelease`.
+
+**[ASK-A15] An Allow is observed once its rule stands.** Where the trusted
+host observes current policy (ASK-A14), `permission@1` `Observe` of an
+answered Allow MUST return `permitted` or `denied` with the current policy
+revision once the answer's rule stands, and `pending` while it does not; the
+wait wakes on the rights change that lands the rule. An explicit `forbidden`
+from the host for an owned Allow ends the wait with no answer or revision.
+Every other answer is returned as recorded. Observation leaves the recorded
+question and policy unchanged.
+Test: `TestPermissionObserveHoldsAllowUntilEnforced`.
 
 **[ASK-O7] `ReadAttributedQuestion`.** `ReadAttributedQuestion(id)` MUST
 return one retained question's recorded metadata and attribution to an
@@ -859,11 +949,8 @@ changes (ASK-A3), so the pending state is the whole precondition the
 presenter's view needs. `unknown`, `invalid`, `forbidden` and `unavailable`
 follow ASK-O3. After an uncertain reply the caller MUST inspect history
 before retrying, since an explicit retry of an answer that landed reads
-`conflict`. `AnswerQuestion` keeps its same-option replay unchanged. The
-call joined `operator@1` as a new method: a method argument cannot be
-optional (idl/LANGUAGE.md, "Optional/default arguments ... remain refused"),
-and every earlier receiver refuses an unknown argument field. An earlier
-service answers the new method `unknown_method` and records nothing.
+`conflict`. `AnswerQuestion` keeps its same-option replay unchanged. An
+earlier service answers the new method `unknown_method` and records nothing.
 
 **[ASK-O11] `ReadQuestionAsker`.** `ReadQuestionAsker(id)` MUST return
 trusted `QuestionDetails` and the bound asking program from one retained
@@ -1029,14 +1116,19 @@ full valid subject program, rather than payload or display text. Clients MUST
 validate that outcome, record state, option and attribution agree before
 accepting a decision.
 
-**[ASK-R9] An enrolled answerer answers shared ordinary choices.** The person's
-one enrollment (ASK-R5) covers routine first-use questions and the choices
+**[ASK-R9] An enrolled answerer answers shared ordinary choices.** In this
+preview the OA runtime keeps shared choices with the person and their requester.
+The rules below describe the responder service when the host admits delegation.
+The person's one enrollment (ASK-R5) covers routine first-use questions and the choices
 applications share (VISION 2026-10-07, "one yes covers both").
 `responder@1` `ListChoices(cursor, limit)` MUST return only pending shared
 choices the bound caller may answer now, each with only its shared options in
 the order the application offered them, within ASK-O2's page, cursor and frame
-bounds; cursors also bind the ordinary revision. `AnswerChoice(id, option)`
-MUST record the option only when, inside the Book edit after lock waiting:
+bounds. Cursors also bind the ordinary revision. It checks the caller before
+the Book and again before every reply after the read. `AnswerChoice(id, option)`
+checks the caller before the Book and rechecks before replying when the edit
+reaches no record check. It MUST record the option only when, inside the Book
+edit after lock waiting:
 the choice is pending and before its deadline; the option is shared; the
 trusted host check passes. The host check MUST require a same-account
 Program peer with a current enrollment, refuse a program that runs foreign code (ASK-R7), an
@@ -1044,8 +1136,9 @@ operator program and the runtime, and refuse every party to the choice: the
 requester's program, a program with the same file, a program whose trusted
 code signer is the requester's recorded trusted publisher, the bound
 peer the admission recorded, and the parties the host's current trusted
-relationships name, as in ASK-R3: an assistant never answers a choice its
-messaging pair shared. The parties compare by the shared subject-program
+relationships name. The requester is the target of the choice for ASK-R3's
+connector and current messaging checks. ASK-R15 excludes connector-bound
+callers. The parties compare by the shared subject-program
 rules, as in ASK-R3. A check that cannot be made refuses. The same answerer
 repeating the same option MUST replay `answered` with the original actor and
 time; every other terminal state MUST return `conflict`. An unshared choice or
@@ -1065,13 +1158,16 @@ pair stays open.
 
 **[ASK-R10] An answerer asks for its enrollment like any other right.**
 `responder@1` `RequestAnswering()` MUST bind the receiving account and
-program from the peer. A program that runs foreign code (ASK-R7), an operator program, the
-runtime's own program or another account reads `forbidden` and admits
-nothing. A current enrollment reads `permitted`. Otherwise the decision of
+program from the peer. A connector (ASK-R15), a program that runs foreign
+code (ASK-R7), an operator program, the runtime's own program or another
+account reads `forbidden` and admits nothing. A current enrollment reads
+`permitted` for an eligible direct program. Otherwise the decision of
 `abstraction.asks/question.answer` on `apps` is returned, and on
 `not_granted` the runtime admits its ordinary first-use question for that
-right (ASK-R2), presented in the native permission prompt. A refused
-`Answer` or `AnswerChoice` asks the same way after its Book edit releases.
+right (ASK-R2), presented in the native permission prompt. The caller check
+follows preparation and precedes this callback. Only a refusal from the
+record check in `Answer` or `AnswerChoice` asks the same way after the Book
+edit releases.
 The question's tier is administrative (ASK-R6): the person answers it and no
 answerer can. Allow writes the enrollment the operator UI writes, with its
 30-day lapse (RIGHTS-R16, RIGHTS-O10); a script host, an operator program or
@@ -1150,35 +1246,58 @@ writes the host program's rule. `ObserveQuestion` from the connection program
 reads that question as its own. ASK-R3's parties include both programs: an
 enrolled connection program never answers a question about its host, and the
 host never answers one about its connection program. Without the relation
-each program asks for itself, as before.
+each program asks for itself.
 
-**[ASK-R14] An enrolled answerer's open chat is woken for a question it may
-answer.** Architect ruling 2026-11-12, for the person's assistant to
-answer routine asks without the person (VISION 2026-10-02). The agent
-connection's Messages watch (`oa_messages_watch`) carries `asks_wake`, an
-ordered opaque key of the occurrences that connection's program may answer
-now through `responder@1`: ASK-R5's routine first-use questions and ASK-R9's
-shared choice options. The key is present only while the program holds a
-current enrollment (ASK-R5) and something is answerable; it advances when a
-new occurrence appears and is empty when none remains. It carries no question
-text, asker, option or ID. While the program is enrolled, one held watch lasts
-at most 15 seconds, so a new occurrence reaches the chat within that time. A
-host adapter that receives a greater key for a chat with a live inbox
-(attached and open) wakes that idle chat once, through its existing
-message-wake path, with the fixed pointer `OpenAbstractions: a question is waiting for your answer.` from the
-generated wake catalogue. An adapter that holds several open chats of one
-program wakes only the one the person used last; the others take the key
-without a turn. A busy chat takes it at its next idle; a returned drop
-retries at the next idle; an unknown delivery is never resent for the same
-key. The model then calls
-`oa_asks_list_answerable` or `oa_asks_list_choices` and answers through
-`responder@1` as before; every ASK-R5 and ASK-R9 check still applies to each
-listed record and answer. A person-only question (an administrative one under
-ASK-R6, `command.once`, one about the answerer's own program) is never listed,
-so it never wakes a chat. The wake adds no authority beyond the person's
-enrollment, and the adapter's background Messages Disable also holds it. A
-closed or cold chat is never started for a question; that would change start
-consent.
+**[ASK-R14] Responder-wait reports only questions a caller can answer.** An
+eligible enrolled direct program can observe only its currently answerable
+occurrences, under the same per-record checks as responder listing. The
+enrollment check runs before the Book and again before any reply after the
+read. On a page the final check follows the live-waiter read. Only responder-wait
+can record the launcher diagnostic in ASK-R15. The OA preview reports no
+permission question or shared choice through responder-wait. The ordered opaque
+key carries no question text, asker, option or ID. Responder-wait refuses
+connector-bound callers (ASK-R15). Agent connections receive no `asks_wake`
+key from OA, and OA never starts a closed or cold chat for a question.
+
+**[ASK-B1] A box asks and is asked about; only the person answers for it.**
+A box subject (identity ID-O1) MAY ask, choose, post a notification and own
+those records, keyed by its box (ID-O1), and MAY be the target of a
+first-use question (ASK-R2). It MUST NOT answer, hold an answering permit or
+an enrollment, or act as an actor. The operator, permission-operator,
+notification-operator, presenter, responder and responder-wait doors refuse a
+boxed caller as `forbidden`, whatever rule names its box or its app (box
+admission ruling of 2026-11-23, §3 and §4). Only the person answers a
+question whose target is a box; delegated answering (ASK-R3, ASK-R5) skips
+it, and no enrolled answerer's chat is woken for it (ASK-R14). A question
+that gives a box a folder, a network host or a run outside its box is never
+routine (ASK-R6). An `allow` or `never` about a box writes its rule for
+`box:<app>` (RIGHTS-B1), and replay and the window after `refuse` key on
+`box:<app>`. A folder answer grants that box alone. A box is shown as `<app>
+in <folder>`: the last element of the workspace path in the box's record
+under the box root, with its parent when another box of the app shares it.
+The runtime resolves it when it admits the record and pins it there. An
+unreadable box record shows `<app>` and writes one log line.
+
+The runtime pins the display in the occurrence's retained slots (ASK-O16)
+under `box.subject`, `box.app`, `box.folder` and `box.workspace`. Each name
+carries a dot, which no catalogue placeholder has, and `Ask` refuses every
+slot a question does not declare (ASK-A2). A
+first-use question about a box also shows the display as its asker. A
+catalogue question whose text or About names a `box` slot is about a box: the
+application service admits it only through the host's box resolver
+(`EnableBoxQuestions`), which the runtime composes to admit only its own
+program, OA's launcher, and only for a box recorded under its box root, and
+the record keeps the launcher as its asker (ASK-A2). `box.folder.change` is
+that question for a folder. Tests: `TestBoxedAskersNeverShareTheImagesQuestions`,
+`TestAFirstUseQuestionAboutABoxPinsItsDisplay` (go),
+`TestResponderSkipsAQuestionAboutABox`,
+`TestAQuestionAboutABoxNeedsTheHostsRecordedBox` (go/application), serve
+`TestBoxedCallerIsRefusedEveryOperatorVerb`,
+`TestABoxIsAFirstUseTargetThePersonAnswers`,
+`TestOnlyOAsLauncherAsksAboutARecordedBox`, monitor
+`TestABoxFirstUsePopupNamesTheAppAndItsFolder`,
+`TestABoxFolderPopupNamesTheAppTheFolderAndWhereItApplies`,
+`TestActivityNamesABoxByItsPinnedDisplay`.
 
 **[ASK-O12] `ReadChoiceDetails`.** `ReadChoiceDetails(id)` MUST return, for an
 authorized operator, the same `ChoiceRead` as `ReadChoice` together with the
@@ -1354,7 +1473,10 @@ returned it. Any other id, another program's question included, reads
 expiry (ASK-A7). Pending at the end of the wait is not consent. A recorded
 Allow supplies no committed-rule witness. A trusted native host may quietly
 observe current policy for the retained question and proven caller, returning
-`permitted` or `denied` with its current revision. While Allow's effect remains
+`permitted` or `denied` with its current revision. For an owned question,
+an explicit `forbidden` from the host ends the wait with no answer or revision
+and a zero `pending_until_ms`. The question's owner, deadline and recorded
+answer remain unchanged. While Allow's effect remains
 uncommitted, observation waits on the existing Book/rights change notifications
 and reports authorization pending at the wait boundary. The stored answer
 remains unchanged. Hosts without this observer retain the answered observation;
@@ -1571,7 +1693,7 @@ never an inferred refusal or approval by a person.
 | idempotency key (`request_key`) | 1..128 UTF-8 bytes, no control character | ASK-A2 |
 | `Observe` wait | 0..30000 ms | ASK-W1 |
 | Go client default call budget | 5 seconds | ASK-W3 |
-| Go client `WithTimeout` budget | up to 35 seconds | ASK-W3 |
+| Go client transport `Timeout` budget | up to 35 seconds | ASK-W3 |
 | simultaneous host calls | at most 32, each bounded to 35 seconds | ASK-W3 |
 | application-profile file | at most 4 MiB + 1 MiB + 256 KiB + 1 MiB + 328 KiB + 4096 bytes; independent encoded partition bounds | ASK-P1, ASK-P4, ASK-O15, ASK-P5 |
 | legacy admissions and retained records | at most 4096 each and 4 MiB | ASK-P2 |

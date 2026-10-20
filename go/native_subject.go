@@ -5,7 +5,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"path/filepath"
 	"slices"
 	"strings"
 	"unicode/utf8"
@@ -20,6 +19,42 @@ var errNativeApplicationCollision = errors.New("asks: conflicting native and leg
 type nativeApplicationOwner struct {
 	Subject    identity.Subject `json:"subject"`
 	Executable string           `json:"executable"`
+	// reserved marks a binding whose executable's legacy scope is the
+	// Book's reserved owner scope (ReserveOwnerScope): it reaches no
+	// record there.
+	reserved bool
+}
+
+// ReserveOwnerScope reserves scope, the owner scope the composing host asks
+// in itself, to the Book's direct callers. A native subject bound from the
+// same executable reaches no legacy record in it, and the application host
+// gives a caller it does not admit there another scope (application
+// EnableServingScope). The runtime reserves its own scope: every process
+// started from its image shares the executable, and only the serving
+// runtime is the runtime (architect ruling 2026-11-27). Call it before the
+// Book is served.
+func (b *Book) ReserveOwnerScope(scope string) {
+	if b != nil && scope != "" {
+		b.reserved.Store(&scope)
+	}
+}
+
+// ReservedOwnerScope is the scope ReserveOwnerScope reserved, or "".
+func (b *Book) ReservedOwnerScope() string {
+	if b == nil {
+		return ""
+	}
+	if scope := b.reserved.Load(); scope != nil {
+		return *scope
+	}
+	return ""
+}
+
+// ApplicationImageScope is the scope a process gets when its executable's
+// owner scope is reserved and the host does not admit it there: one scope
+// for every such process of that executable.
+func ApplicationImageScope(accountKind, account, observedExecutable string) string {
+	return nativeApplicationScope("asks-owner-image@1", accountKind, account, identity.CleanScopeProgram(observedExecutable))
 }
 
 // NativeApplicationBook is an immutable native-subject view over one Book.
@@ -34,15 +69,19 @@ type NativeApplicationBook struct {
 // derives SubjectOf and the observed native executable; neither comes from a
 // wire request. Existing Book methods retain their legacy scope semantics.
 func (b *Book) BindNativeSubject(subject identity.Subject, observedExecutable string) (*NativeApplicationBook, error) {
-	owner := &nativeApplicationOwner{subject, filepath.Clean(observedExecutable)}
+	owner := &nativeApplicationOwner{Subject: subject, Executable: identity.CleanScopeProgram(observedExecutable)}
 	if b == nil || !b.application || !owner.valid() || subject.Account != b.owner {
 		return nil, errors.New("asks: valid native subject and application Book required")
+	}
+	if reserved := b.ReservedOwnerScope(); reserved != "" && owner.legacy() == reserved {
+		owner.reserved = true
 	}
 	return &NativeApplicationBook{b, owner}, nil
 }
 
 func (n *nativeApplicationOwner) valid() bool {
-	return n != nil && (n.Subject.AccountKind == "windows" || n.Subject.AccountKind == "posix") && n.Subject.Account != "" && len(n.Subject.Account) <= 1024 && utf8.ValidString(n.Subject.Account) && validAnswerer(n.Subject.Program) && !strings.HasPrefix(n.Subject.Program, "remote:") && validAskerProgram(n.Executable)
+	return n != nil && (n.Subject.AccountKind == "windows" || n.Subject.AccountKind == "posix") && n.Subject.Account != "" && len(n.Subject.Account) <= 1024 && utf8.ValidString(n.Subject.Account) && validAsker(n.Subject.Program) && !strings.HasPrefix(n.Subject.Program, "remote:") && validAskerProgram(n.Executable) &&
+		identity.ValidOneBoxSubject(n.Subject.Program) == identity.ValidOneBoxSubject(n.Executable) && (!identity.ValidOneBoxSubject(n.Executable) || n.Executable == n.Subject.Program)
 }
 func nativeApplicationScope(profile string, values ...string) string {
 	data, _ := json.Marshal(append([]string{profile}, values...))
@@ -54,12 +93,17 @@ func nativeApplicationScope(profile string, values ...string) string {
 // trusted receiving account and observed executable evidence. The executable
 // is the platform-proved path, independent of the native subject's Program.
 func ApplicationOwnerProgramScope(accountKind, account, observedExecutable string) string {
-	return nativeApplicationScope("asks-owner-program@1", accountKind, account, filepath.Clean(observedExecutable))
+	return nativeApplicationScope("asks-owner-program@1", accountKind, account, identity.CleanScopeProgram(observedExecutable))
 }
 func (n *nativeApplicationOwner) scope() string {
 	return nativeApplicationScope("asks-native-program@1", n.Subject.AccountKind, n.Subject.Account, n.Subject.Program)
 }
+// legacy is the owner-program scope of the bound executable, or "" when that
+// scope is the Book's reserved one: a binding reaches no record there.
 func (n *nativeApplicationOwner) legacy() string {
+	if n.reserved {
+		return ""
+	}
 	return ApplicationOwnerProgramScope(n.Subject.AccountKind, n.Subject.Account, n.Executable)
 }
 func (n *nativeApplicationOwner) recorded(scope string) *nativeApplicationOwner {
@@ -221,14 +265,33 @@ func (v *NativeApplicationBook) AskApplicationAs(program, requestKey, key string
 	if !validAskerProgram(program) {
 		return Record{}, "invalid", nil
 	}
-	r, o, e := v.book.askApplicationFrom(v.owner, v.owner.scope(), AskerDisplay(program), program, requestKey, key, slots, via, publisher, nil)
+	r, o, e := v.book.askApplicationFrom(v.owner, v.owner.scope(), AskerDisplay(program), program, requestKey, key, slots, via, publisher, nil, nil)
+	if errors.Is(e, errNativeApplicationCollision) {
+		return Record{}, "conflict", nil
+	}
+	return r, o, e
+}
+
+// AskBoxApplicationAs is AskApplicationAs for a catalogue question about a
+// box (catalogue.AboutBox): its box slot names box.Subject, and the record
+// pins box in its retained slots (ASK-B1). The host resolved box from the
+// box's record under its box root.
+func (v *NativeApplicationBook) AskBoxApplicationAs(program, requestKey, key string, slots map[string]string, via listen.Seen, publisher Publisher, box BoxDisplay) (Record, string, error) {
+	if !validAskerProgram(program) || !AboutBox(key) || slots["box"] != box.Subject || !identity.ValidOneBoxSubject(box.Subject) {
+		return Record{}, "invalid", nil
+	}
+	pin := box.Slots()
+	if _, ok := BoxDisplayOf(pin); !ok {
+		return Record{}, "invalid", nil
+	}
+	r, o, e := v.book.askApplicationFrom(v.owner, v.owner.scope(), AskerDisplay(program), program, requestKey, key, slots, via, publisher, nil, pin)
 	if errors.Is(e, errNativeApplicationCollision) {
 		return Record{}, "conflict", nil
 	}
 	return r, o, e
 }
 func (v *NativeApplicationBook) AskChoiceAs(program string, q wire.ChoiceRequest, shared []string, via listen.Seen, publisher Publisher, authorize func() error) (wire.ChoiceObservation, error) {
-	if !validAnswerer(program) || shared != nil && !ValidAssistantOptions(q, shared) {
+	if !validAsker(program) || shared != nil && !ValidAssistantOptions(q, shared) {
 		return wire.ChoiceObservation{Outcome: wire.ChoiceOutcomeInvalid}, nil
 	}
 	display := AskerDisplay(program)

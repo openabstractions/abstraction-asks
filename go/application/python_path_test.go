@@ -32,7 +32,7 @@ func privateInput(t *testing.T, parts ...string) string {
 
 // generatedClientPythonPath is the PYTHONPATH that runs this repository's
 // generated Python client. Its codec imports abstraction.rights, the
-// abstraction-rights-protocol package py/pyproject.toml declares as its
+// abstraction-rights package py/pyproject.toml declares as its
 // dependency. An interpreter that has that package installed runs the
 // client as an installed asks package runs; a PYTHONPATH the caller set
 // counts, which is how the asks build.yml installs it (pip --target).

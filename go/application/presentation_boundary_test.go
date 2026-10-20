@@ -6,6 +6,7 @@ import (
 	wire "github.com/openabstractions/abstraction-asks/go/abstraction/asks/api"
 	"github.com/openabstractions/abstraction-asks/go/client"
 	identity "github.com/openabstractions/abstraction-identity"
+	"github.com/openabstractions/abstraction-identity/listen"
 	"os"
 	"sync/atomic"
 	"testing"
@@ -15,7 +16,7 @@ func TestApplicationCannotAdmitNativeConsentCatalogue(t *testing.T) {
 	b, path := book(t)
 	var admissions atomic.Int64
 	_, _, endpoint, _ := liveOwnChoices(t, b, func(context.Context, *identity.Peer, string) error { admissions.Add(1); return nil }, false)
-	app := client.New(endpoint)
+	app := client.NewWithTransport(listen.FrameClient{Endpoint: endpoint})
 	keys := []string{asks.TypedPermissionKey}
 	for _, q := range asks.Questions {
 		if asks.RuntimeOnlyKey(q.Key) {

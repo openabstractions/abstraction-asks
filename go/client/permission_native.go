@@ -8,5 +8,5 @@ import (
 )
 
 func nativePermissionValidators() typedpermission.Validators {
-	return typedpermission.Validators{NativeProgram: fileid.ValidSubjectProgram, RemoteProgram: remote.ValidSubjectProgram, PackagedProgramPrefix: identity.PackagedProgramPrefix}
+	return typedpermission.Validators{NativeProgram: fileid.ValidSubjectProgram, RemoteProgram: remote.ValidSubjectProgram, PackagedProgramPrefix: identity.PackagedProgramPrefix, AskerProgram: fileid.ValidOneBoxSubject, BoxTarget: fileid.ValidBoxAppSubject}
 }

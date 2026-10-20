@@ -131,6 +131,69 @@ func TestSharedChoiceRefusalsRecordNothing(t *testing.T) {
 	}
 }
 
+func TestOffSharedChoiceResponderKeepsBookExpiry(t *testing.T) {
+	b, clock := ordinaryBook(t)
+	requester, responder := choiceActorPath(t, "app.exe"), choiceActorPath(t, "assistant.exe")
+	due := ordinaryRequest(*clock, "q72-due")
+	dueID := shareChoice(t, b, requester, due, "keep").ID
+	live := ordinaryRequest(*clock, "q72-live")
+	live.PendingUntilMs = clock.Add(2 * time.Hour).UnixMilli()
+	live.RequestRef.ReplayUntilMs = clock.Add(3 * time.Hour).UnixMilli()
+	liveID := shareChoice(t, b, requester, live, "keep").ID
+	read := func() []byte {
+		t.Helper()
+		data, err := os.ReadFile(b.path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return data
+	}
+	before := read()
+	*clock = time.UnixMilli(due.PendingUntilMs)
+	checks := 0
+	refuse := func(ChoiceCandidate) error {
+		checks++
+		return ErrAnswererForbidden
+	}
+	if _, recorded, err := b.AnswerSharedChoice(liveID, "keep", responder, refuse); recorded || !errors.Is(err, ErrAnswererForbidden) || checks != 1 {
+		t.Fatal("the off check did not refuse the pending choice", recorded, err, checks)
+	}
+	if !bytes.Equal(before, read()) {
+		t.Fatal("the delegated refusal saved due upkeep")
+	}
+	if _, recorded, err := b.AnswerSharedChoice(liveID, "replace", responder, refuse); recorded || !errors.Is(err, ErrChoiceNotShared) || checks != 1 {
+		t.Fatal("the unshared option reached the callback", recorded, err, checks)
+	}
+	if !bytes.Equal(before, read()) {
+		t.Fatal("the unshared option saved due upkeep")
+	}
+	if result, recorded, err := b.AnswerSharedChoice(dueID, "keep", responder, refuse); err != nil || recorded || result.Record != nil || result.Outcome != wire.ChoiceDecisionOutcomeExpired || checks != 1 {
+		t.Fatal("the expired choice did not keep its Book outcome", result, recorded, err, checks)
+	}
+	retained, err := decodeApplication(read())
+	if err != nil {
+		t.Fatal(err)
+	}
+	i := retained.choiceID(dueID)
+	if i < 0 || retained.Choices[i].Record == nil {
+		t.Fatal("expiry did not retain the choice before its replay deadline")
+	}
+	expired := retained.Choices[i].Record
+	if expired.State != wire.ChoiceStateExpired || expired.Answer != nil || retained.Choices[i].Route != "" ||
+		expired.Request.PendingUntilMs != due.PendingUntilMs || expired.Request.RequestRef != due.RequestRef ||
+		retained.ChoiceTimeMs != due.PendingUntilMs || len(retained.Answers) != 0 {
+		t.Fatal("expiry did not save only the Book's lifecycle change")
+	}
+	*clock = time.UnixMilli(due.RequestRef.ReplayUntilMs)
+	if result, recorded, err := b.AnswerSharedChoice(dueID, "keep", responder, refuse); err != nil || recorded || result.Record != nil || result.Outcome != wire.ChoiceDecisionOutcomeUnknown || checks != 1 {
+		t.Fatal("the collected choice did not become unknown", result, recorded, err, checks)
+	}
+	retained, err = decodeApplication(read())
+	if err != nil || retained.choiceID(dueID) >= 0 || retained.choiceID(liveID) < 0 || retained.ChoiceTimeMs != due.RequestRef.ReplayUntilMs || len(retained.Answers) != 0 {
+		t.Fatal("collection changed more than the due choice and its time floor", err)
+	}
+}
+
 // A version 6 file with ordinary choices reads and migrates on its next
 // edit; a version 6 file cannot carry the version 7 fields.
 func TestApplicationVersion7Migration(t *testing.T) {

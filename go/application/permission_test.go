@@ -16,7 +16,7 @@ import (
 	identity "github.com/openabstractions/abstraction-identity"
 	"github.com/openabstractions/abstraction-identity/listen"
 	rwire "github.com/openabstractions/abstraction-rights/go/abstraction/rights/api"
-	rightsclient "github.com/openabstractions/abstraction-rights/go/client"
+	"github.com/openabstractions/abstraction-rights/go/service/enforce"
 )
 
 func liveTyped(t *testing.T, b *asks.Book, prepare PreparePermission, observations ...ObservePermission) (*Host, *client.PermissionClient, *client.PermissionOperator, *client.Operator, string) {
@@ -56,11 +56,11 @@ func liveTyped(t *testing.T, b *asks.Book, prepare PreparePermission, observatio
 			t.Error("typed host did not drain")
 		}
 	})
-	return h, client.NewPermission(endpoint), client.NewPermissionOperator(endpoint), client.NewOperator(endpoint), endpoint
+	return h, client.NewPermissionWithTransport(listen.FrameClient{Endpoint: endpoint}), client.NewPermissionOperatorWithTransport(listen.FrameClient{Endpoint: endpoint}), client.NewOperatorWithTransport(listen.FrameClient{Endpoint: endpoint}), endpoint
 }
 
 func prepareFixture(ctx context.Context, peer *identity.Peer, q wire.PermissionIntent) (PreparedPermission, error) {
-	subject, err := rightsclient.SubjectFromPeer(peer)
+	subject, err := enforce.SubjectFromPeer(peer)
 	if err != nil {
 		return PreparedPermission{}, err
 	}
@@ -149,7 +149,7 @@ func TestNativeTypedPermissionRequestOwnsNoOrdinaryOrOperatorAuthority(t *testin
 	}
 	// A new permission path remains available while the existing ordinary gate
 	// refuses both old catalogue admission and ordinary app choices.
-	oldApp := client.New(endpoint)
+	oldApp := client.NewWithTransport(listen.FrameClient{Endpoint: endpoint})
 	if q, err := oldApp.AskContext(ctx, question()); err != nil || q.Outcome != wire.ObservationOutcomeForbidden {
 		t.Fatal(q, err)
 	}

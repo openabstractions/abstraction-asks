@@ -14,10 +14,6 @@ import (
 
 type Responder struct{ transport listen.FrameClient }
 
-func NewResponder(endpoint string) *Responder {
-	return NewResponderWithTransport(listen.FrameClient{Endpoint: endpoint})
-}
-
 func NewResponderWithTransport(transport listen.FrameClient) *Responder {
 	return &Responder{transport: transport.WithDefaults(5*time.Second, 1<<20)}
 }

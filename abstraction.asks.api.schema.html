@@ -19,7 +19,7 @@
 <p>Wire identity: <code>abstraction.asks/application@1</code></p>
 <p>Multiple services share this namespace. Generated ServiceName (Go) and service_name (C++/Python) validate the request envelope and version before returning its service identity for routing. Go ServiceMethod returns the service and method routing pair through the same strict decoder, exposing no arguments. The selected generated dispatcher validates the method and typed arguments; these selectors do not authorize callers or establish a handler outcome.</p>
 <p>Frames carry version, service, method and typed arguments. Transport owns framing, associated exchanges, deadlines and connections. Unknown version/service/method and malformed arguments are rejected before invoking a handler. One-way WriteFrame success means local submission, not remote acceptance or persistence.</p>
-<p>Request-response methods use ExchangeFrame. Replies carry version, service, method, ok and payload; success payload contains typed value (or an empty object for void). Error payload contains nonempty code and message, which may be empty. ServiceError preserves unknown codes. Unexpected handler failures become handler_error without private details; invalid results become invalid_result. Clients validate reply identity and result before exposing it. A malformed frame or transport failure remains a local error; the transport must associate each response with its exchange. C++ dispatchers are pure protocol bindings, not listening servers.</p>
+<p>Request-response methods use ExchangeFrame. Replies carry version, service, method, ok and payload; success payload contains typed value (or an empty object for void). Error payload contains nonempty code and message, which may be empty. ServiceError preserves unknown codes. Unexpected handler failures become internal without private details; invalid results become invalid_result. Clients validate reply identity and result before exposing it. A malformed frame or transport failure remains a local error; the transport must associate each response with its exchange. C++ dispatchers are pure protocol bindings, not listening servers.</p>
 <p>Admit or replay one caller-scoped question. No automatic retry. Identical key/content returns the original admission even after an answer marked once and a service restart. Existing unscoped kept answers are not promoted.</p>
 <h3><code>Ask</code></h3><p><code>request-response</code> <code>QuestionObservation</code> · idempotency key question.request_key <span class="tag">[DEF-S3]</span></p><ul>
 <li>Argument 1: <code>ApplicationQuestion</code> <code>question</code> (required, including zero/false/empty)</li>
@@ -36,7 +36,7 @@
 <p>Wire identity: <code>abstraction.asks/operator@1</code></p>
 <p>Multiple services share this namespace. Generated ServiceName (Go) and service_name (C++/Python) validate the request envelope and version before returning its service identity for routing. Go ServiceMethod returns the service and method routing pair through the same strict decoder, exposing no arguments. The selected generated dispatcher validates the method and typed arguments; these selectors do not authorize callers or establish a handler outcome.</p>
 <p>Frames carry version, service, method and typed arguments. Transport owns framing, associated exchanges, deadlines and connections. Unknown version/service/method and malformed arguments are rejected before invoking a handler. One-way WriteFrame success means local submission, not remote acceptance or persistence.</p>
-<p>Request-response methods use ExchangeFrame. Replies carry version, service, method, ok and payload; success payload contains typed value (or an empty object for void). Error payload contains nonempty code and message, which may be empty. ServiceError preserves unknown codes. Unexpected handler failures become handler_error without private details; invalid results become invalid_result. Clients validate reply identity and result before exposing it. A malformed frame or transport failure remains a local error; the transport must associate each response with its exchange. C++ dispatchers are pure protocol bindings, not listening servers.</p>
+<p>Request-response methods use ExchangeFrame. Replies carry version, service, method, ok and payload; success payload contains typed value (or an empty object for void). Error payload contains nonempty code and message, which may be empty. ServiceError preserves unknown codes. Unexpected handler failures become internal without private details; invalid results become invalid_result. Clients validate reply identity and result before exposing it. A malformed frame or transport failure remains a local error; the transport must associate each response with its exchange. C++ dispatchers are pure protocol bindings, not listening servers.</p>
 <p>Read the existing authenticated QuestionAsker projection and optional retained catalogue content for the same occurrence. The same operator authorization and ID bounds apply, with no disclosure on refusal. Legacy absent content stays absent; no rendered-English recovery occurs. An earlier operator@1 service answers unknown_method.</p>
 <h3><code>ReadQuestionContent</code></h3><p><code>request-response</code> <code>QuestionContent</code> · readonly <span class="tag">[DEF-S3]</span></p><ul>
 <li>Argument 1: <code>string</code> <code>id</code> (required; length 1..128 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code>, including zero/false/empty)</li>
@@ -101,12 +101,17 @@
 <li>Argument 1: <code>string</code> <code>cursor</code> (required, including zero/false/empty)</li>
 <li>Argument 2: <code>i64</code> <code>limit</code> (required, including zero/false/empty)</li>
 </ul>
+<p>Wait at most wait_ms for a change after cursor to an occurrence ListQuestions, ListPermissions or ListChoices would list: admission, answer, enforcement of an answered Allow, withdrawal and expiry. Return at once when changes are ready. Operator authorization is rechecked after every read and before changes return. A wait that ends with none returns page with no changes. Waiting changes nothing. An earlier operator@1 service answers unknown_method.</p>
+<h3><code>Observe</code></h3><p><code>request-response</code> <code>OccurrenceChangePage</code> · readonly</p><ul>
+<li>Argument 1: <code>string</code> <code>cursor</code> (required; length ..256 UTF-8 bytes; refusal <code>bad_value</code>, including zero/false/empty)</li>
+<li>Argument 2: <code>i64</code> <code>wait_ms</code> (required; range 0..30000; refusal <code>bad_value</code>, including zero/false/empty)</li>
+</ul>
 <h2 id="service-ChoiceApplication">Service <code>ChoiceApplication</code> <span class="tag">[DEF-S1]</span></h2>
 <p>Caller-bound ordinary application choices with explicit pending and replay deadlines, verified attribution and isolated bounded retention. The application owns ordinary presentation and may answer or dismiss its own occurrence through this service. Account-wide answering uses opt-in operator@1 methods. An enrolled assistant answers only choices the application shared through ShareChoice, and only their shared options (responder@1 ListChoices, AnswerChoice); exact ordinary delegation is a separate future profile. Legacy application@1 wire and lifetime behavior remains unchanged.</p>
 <p>Wire identity: <code>abstraction.asks/application@2</code></p>
 <p>Multiple services share this namespace. Generated ServiceName (Go) and service_name (C++/Python) validate the request envelope and version before returning its service identity for routing. Go ServiceMethod returns the service and method routing pair through the same strict decoder, exposing no arguments. The selected generated dispatcher validates the method and typed arguments; these selectors do not authorize callers or establish a handler outcome.</p>
 <p>Frames carry version, service, method and typed arguments. Transport owns framing, associated exchanges, deadlines and connections. Unknown version/service/method and malformed arguments are rejected before invoking a handler. One-way WriteFrame success means local submission, not remote acceptance or persistence.</p>
-<p>Request-response methods use ExchangeFrame. Replies carry version, service, method, ok and payload; success payload contains typed value (or an empty object for void). Error payload contains nonempty code and message, which may be empty. ServiceError preserves unknown codes. Unexpected handler failures become handler_error without private details; invalid results become invalid_result. Clients validate reply identity and result before exposing it. A malformed frame or transport failure remains a local error; the transport must associate each response with its exchange. C++ dispatchers are pure protocol bindings, not listening servers.</p>
+<p>Request-response methods use ExchangeFrame. Replies carry version, service, method, ok and payload; success payload contains typed value (or an empty object for void). Error payload contains nonempty code and message, which may be empty. ServiceError preserves unknown codes. Unexpected handler failures become internal without private details; invalid results become invalid_result. Clients validate reply identity and result before exposing it. A malformed frame or transport failure remains a local error; the transport must associate each response with its exchange. C++ dispatchers are pure protocol bindings, not listening servers.</p>
 <p>Admit or replay one caller-scoped ordinary choice. No automatic retry. Reuse the entire reference and unchanged request after an uncertain reply. A missing catalogue entry is irrelevant: application text and offered IDs are explicit.</p>
 <h3><code>Ask</code></h3><p><code>request-response</code> <code>ChoiceObservation</code> · idempotency key request.request_ref.key <span class="tag">[DEF-S3]</span></p><ul>
 <li>Argument 1: <code>ChoiceRequest</code> <code>request</code> (required, including zero/false/empty)</li>
@@ -141,7 +146,7 @@
 <p>Wire identity: <code>abstraction.asks/responder@1</code></p>
 <p>Multiple services share this namespace. Generated ServiceName (Go) and service_name (C++/Python) validate the request envelope and version before returning its service identity for routing. Go ServiceMethod returns the service and method routing pair through the same strict decoder, exposing no arguments. The selected generated dispatcher validates the method and typed arguments; these selectors do not authorize callers or establish a handler outcome.</p>
 <p>Frames carry version, service, method and typed arguments. Transport owns framing, associated exchanges, deadlines and connections. Unknown version/service/method and malformed arguments are rejected before invoking a handler. One-way WriteFrame success means local submission, not remote acceptance or persistence.</p>
-<p>Request-response methods use ExchangeFrame. Replies carry version, service, method, ok and payload; success payload contains typed value (or an empty object for void). Error payload contains nonempty code and message, which may be empty. ServiceError preserves unknown codes. Unexpected handler failures become handler_error without private details; invalid results become invalid_result. Clients validate reply identity and result before exposing it. A malformed frame or transport failure remains a local error; the transport must associate each response with its exchange. C++ dispatchers are pure protocol bindings, not listening servers.</p>
+<p>Request-response methods use ExchangeFrame. Replies carry version, service, method, ok and payload; success payload contains typed value (or an empty object for void). Error payload contains nonempty code and message, which may be empty. ServiceError preserves unknown codes. Unexpected handler failures become internal without private details; invalid results become invalid_result. Clients validate reply identity and result before exposing it. A malformed frame or transport failure remains a local error; the transport must associate each response with its exchange. C++ dispatchers are pure protocol bindings, not listening servers.</p>
 <p>List at most 1..64 pending runtime first-use questions this proven caller may currently answer: routine ones under its enrollment (question.answer on apps, ASK-R5), and routine ones an exact option-specific responder grant names (ASK-R3). A question that is not routine is never listed (ASK-R6). A returned record contains only the options this caller may answer. Cursors bind caller subject, host epoch and Book revision; gap requires a restart. Recheck grants before returning a page. No general question history is exposed.</p>
 <h3><code>ListAnswerable</code></h3><p><code>request-response</code> <code>OperatorPage</code> · readonly <span class="tag">[DEF-S3]</span></p><ul>
 <li>Argument 1: <code>string</code> <code>cursor</code> (required, including zero/false/empty)</li>
@@ -170,7 +175,7 @@
 <p>Wire identity: <code>abstraction.asks/permission@1</code></p>
 <p>Multiple services share this namespace. Generated ServiceName (Go) and service_name (C++/Python) validate the request envelope and version before returning its service identity for routing. Go ServiceMethod returns the service and method routing pair through the same strict decoder, exposing no arguments. The selected generated dispatcher validates the method and typed arguments; these selectors do not authorize callers or establish a handler outcome.</p>
 <p>Frames carry version, service, method and typed arguments. Transport owns framing, associated exchanges, deadlines and connections. Unknown version/service/method and malformed arguments are rejected before invoking a handler. One-way WriteFrame success means local submission, not remote acceptance or persistence.</p>
-<p>Request-response methods use ExchangeFrame. Replies carry version, service, method, ok and payload; success payload contains typed value (or an empty object for void). Error payload contains nonempty code and message, which may be empty. ServiceError preserves unknown codes. Unexpected handler failures become handler_error without private details; invalid results become invalid_result. Clients validate reply identity and result before exposing it. A malformed frame or transport failure remains a local error; the transport must associate each response with its exchange. C++ dispatchers are pure protocol bindings, not listening servers.</p>
+<p>Request-response methods use ExchangeFrame. Replies carry version, service, method, ok and payload; success payload contains typed value (or an empty object for void). Error payload contains nonempty code and message, which may be empty. ServiceError preserves unknown codes. Unexpected handler failures become internal without private details; invalid results become invalid_result. Clients validate reply identity and result before exposing it. A malformed frame or transport failure remains a local error; the transport must associate each response with its exchange. C++ dispatchers are pure protocol bindings, not listening servers.</p>
 <p></p>
 <h3><code>Request</code></h3><p><code>request-response</code> <code>PermissionObservation</code> · idempotency key request.request_key <span class="tag">[DEF-S3]</span></p><ul>
 <li>Argument 1: <code>PermissionIntent</code> <code>request</code> (required, including zero/false/empty)</li>
@@ -192,7 +197,7 @@
 <p>Wire identity: <code>abstraction.asks/permission-operator@1</code></p>
 <p>Multiple services share this namespace. Generated ServiceName (Go) and service_name (C++/Python) validate the request envelope and version before returning its service identity for routing. Go ServiceMethod returns the service and method routing pair through the same strict decoder, exposing no arguments. The selected generated dispatcher validates the method and typed arguments; these selectors do not authorize callers or establish a handler outcome.</p>
 <p>Frames carry version, service, method and typed arguments. Transport owns framing, associated exchanges, deadlines and connections. Unknown version/service/method and malformed arguments are rejected before invoking a handler. One-way WriteFrame success means local submission, not remote acceptance or persistence.</p>
-<p>Request-response methods use ExchangeFrame. Replies carry version, service, method, ok and payload; success payload contains typed value (or an empty object for void). Error payload contains nonempty code and message, which may be empty. ServiceError preserves unknown codes. Unexpected handler failures become handler_error without private details; invalid results become invalid_result. Clients validate reply identity and result before exposing it. A malformed frame or transport failure remains a local error; the transport must associate each response with its exchange. C++ dispatchers are pure protocol bindings, not listening servers.</p>
+<p>Request-response methods use ExchangeFrame. Replies carry version, service, method, ok and payload; success payload contains typed value (or an empty object for void). Error payload contains nonempty code and message, which may be empty. ServiceError preserves unknown codes. Unexpected handler failures become internal without private details; invalid results become invalid_result. Clients validate reply identity and result before exposing it. A malformed frame or transport failure remains a local error; the transport must associate each response with its exchange. C++ dispatchers are pure protocol bindings, not listening servers.</p>
 <p></p>
 <h3><code>ListPermissions</code></h3><p><code>request-response</code> <code>OperatorPage</code> · readonly <span class="tag">[DEF-S3]</span></p><ul>
 <li>Argument 1: <code>string</code> <code>cursor</code> (required, including zero/false/empty)</li>
@@ -212,7 +217,7 @@
 <p>Wire identity: <code>abstraction.asks/notification@1</code></p>
 <p>Multiple services share this namespace. Generated ServiceName (Go) and service_name (C++/Python) validate the request envelope and version before returning its service identity for routing. Go ServiceMethod returns the service and method routing pair through the same strict decoder, exposing no arguments. The selected generated dispatcher validates the method and typed arguments; these selectors do not authorize callers or establish a handler outcome.</p>
 <p>Frames carry version, service, method and typed arguments. Transport owns framing, associated exchanges, deadlines and connections. Unknown version/service/method and malformed arguments are rejected before invoking a handler. One-way WriteFrame success means local submission, not remote acceptance or persistence.</p>
-<p>Request-response methods use ExchangeFrame. Replies carry version, service, method, ok and payload; success payload contains typed value (or an empty object for void). Error payload contains nonempty code and message, which may be empty. ServiceError preserves unknown codes. Unexpected handler failures become handler_error without private details; invalid results become invalid_result. Clients validate reply identity and result before exposing it. A malformed frame or transport failure remains a local error; the transport must associate each response with its exchange. C++ dispatchers are pure protocol bindings, not listening servers.</p>
+<p>Request-response methods use ExchangeFrame. Replies carry version, service, method, ok and payload; success payload contains typed value (or an empty object for void). Error payload contains nonempty code and message, which may be empty. ServiceError preserves unknown codes. Unexpected handler failures become internal without private details; invalid results become invalid_result. Clients validate reply identity and result before exposing it. A malformed frame or transport failure remains a local error; the transport must associate each response with its exchange. C++ dispatchers are pure protocol bindings, not listening servers.</p>
 <p>Admit or replay one caller-scoped notification (ASK-N1). No automatic retry: reuse the entire reference and unchanged request after an uncertain reply. A blocked program receives suppressed; rate, live and capacity bounds return exhausted. Neither stores anything.</p>
 <h3><code>Post</code></h3><p><code>request-response</code> <code>NotificationObservation</code> · idempotency key request.request_ref.key <span class="tag">[DEF-S3]</span></p><ul>
 <li>Argument 1: <code>NotificationRequest</code> <code>request</code> (required, including zero/false/empty)</li>
@@ -236,7 +241,7 @@
 <p>Wire identity: <code>abstraction.asks/notification-operator@1</code></p>
 <p>Multiple services share this namespace. Generated ServiceName (Go) and service_name (C++/Python) validate the request envelope and version before returning its service identity for routing. Go ServiceMethod returns the service and method routing pair through the same strict decoder, exposing no arguments. The selected generated dispatcher validates the method and typed arguments; these selectors do not authorize callers or establish a handler outcome.</p>
 <p>Frames carry version, service, method and typed arguments. Transport owns framing, associated exchanges, deadlines and connections. Unknown version/service/method and malformed arguments are rejected before invoking a handler. One-way WriteFrame success means local submission, not remote acceptance or persistence.</p>
-<p>Request-response methods use ExchangeFrame. Replies carry version, service, method, ok and payload; success payload contains typed value (or an empty object for void). Error payload contains nonempty code and message, which may be empty. ServiceError preserves unknown codes. Unexpected handler failures become handler_error without private details; invalid results become invalid_result. Clients validate reply identity and result before exposing it. A malformed frame or transport failure remains a local error; the transport must associate each response with its exchange. C++ dispatchers are pure protocol bindings, not listening servers.</p>
+<p>Request-response methods use ExchangeFrame. Replies carry version, service, method, ok and payload; success payload contains typed value (or an empty object for void). Error payload contains nonempty code and message, which may be empty. ServiceError preserves unknown codes. Unexpected handler failures become internal without private details; invalid results become invalid_result. Clients validate reply identity and result before exposing it. A malformed frame or transport failure remains a local error; the transport must associate each response with its exchange. C++ dispatchers are pure protocol bindings, not listening servers.</p>
 <p>List retained notification occurrences for an explicitly authorized operator, each with a presentation token. Authorization is rechecked before the page is returned.</p>
 <h3><code>ListNotifications</code></h3><p><code>request-response</code> <code>NotificationPage</code> · readonly <span class="tag">[DEF-S3]</span></p><ul>
 <li>Argument 1: <code>string</code> <code>cursor</code> (required, including zero/false/empty)</li>
@@ -265,6 +270,11 @@
 <li>Argument 1: <code>string</code> <code>cursor</code> (required, including zero/false/empty)</li>
 <li>Argument 2: <code>i64</code> <code>limit</code> (required, including zero/false/empty)</li>
 </ul>
+<p>Wait at most wait_ms for an admission, posting, action, dismissal, withdrawal, expiry or removal after cursor. Return at once when changes are ready. Operator authorization is rechecked after every read and before records return. A wait that ends with none returns page with no records. An earlier notification-operator@1 service answers unknown_method.</p>
+<h3><code>Observe</code></h3><p><code>request-response</code> <code>NotificationChangePage</code> · readonly</p><ul>
+<li>Argument 1: <code>string</code> <code>cursor</code> (required; length ..256 UTF-8 bytes; refusal <code>bad_value</code>, including zero/false/empty)</li>
+<li>Argument 2: <code>i64</code> <code>wait_ms</code> (required; range 0..30000; refusal <code>bad_value</code>, including zero/false/empty)</li>
+</ul>
 <h2 id="encoding">Encoding <span class="tag">[DEF-E1]</span></h2>
 <div class="wrap"><table>
 <thead><tr><th>setting</th><th>value</th><th>rule</th></tr></thead>
@@ -282,10 +292,10 @@
 <div class="wrap"><table>
 <thead><tr><th>kind</th><th>types</th></tr></thead>
 <tbody>
-<tr><td>built in</td><td><code>AnswerKind</code> <code>Answerer</code> <code>ChoiceAckOutcome</code> <code>ChoiceDecisionOutcome</code> <code>ChoiceOutcome</code> <code>ChoiceRoute</code> <code>ChoiceState</code> <code>NotificationActivation</code> <code>NotificationDecisionOutcome</code> <code>NotificationDelivery</code> <code>NotificationOutcome</code> <code>NotificationState</code> <code>ObservationOutcome</code> <code>OperatorDecisionOutcome</code> <code>OperatorPageOutcome</code> <code>OperatorQuestionOutcome</code> <code>OperatorRetirementOutcome</code> <code>PermissionOutcome</code> <code>ResponderEffectOutcome</code> <code>bool</code> <code>i64</code> <code>string</code></td></tr>
+<tr><td>built in</td><td><code>AnswerKind</code> <code>Answerer</code> <code>ChoiceAckOutcome</code> <code>ChoiceDecisionOutcome</code> <code>ChoiceOutcome</code> <code>ChoiceRoute</code> <code>ChoiceState</code> <code>NotificationActivation</code> <code>NotificationDecisionOutcome</code> <code>NotificationDelivery</code> <code>NotificationOutcome</code> <code>NotificationState</code> <code>ObservationOutcome</code> <code>OccurrenceKind</code> <code>OccurrenceState</code> <code>OperatorDecisionOutcome</code> <code>OperatorPageOutcome</code> <code>OperatorQuestionOutcome</code> <code>OperatorRetirementOutcome</code> <code>PermissionOutcome</code> <code>ResponderEffectOutcome</code> <code>bool</code> <code>i64</code> <code>string</code></td></tr>
 <tr><td>declared below</td><td><code>Answer</code> <code>AnswerEntry</code> <code>AttributedQuestion</code> <code>CatalogueContent</code> <code>ChoiceAnswer</code> <code>ChoiceRead</code> <code>ChoiceRecord</code> <code>ChoiceRequest</code> <code>NotificationRecord</code> <code>NotificationRequest</code> <code>NotificationResult</code> <code>OperatorQuestion</code> <code>PermissionDisplay</code> <code>PermissionObservation</code> <code>PermissionRequest</code> <code>Question</code> <code>QuestionAsker</code> <code>QuestionDetails</code> <code>RecordMetadata</code> <code>RequestRef</code> <code>rights.PermissionEffect</code> <code>rights.PermissionSelection</code> <code>rights.ResourceSelector</code></td></tr>
 <tr><td>container <span class="tag">[DEF-T3]</span></td><td><code>list&lt;string&gt;</code></td></tr>
-<tr><td>repeated record <span class="tag">[DEF-A9]</span></td><td><code>list&lt;AnswerContent&gt;</code> <code>list&lt;AnswerEntry&gt;</code> <code>list&lt;AnswerableChoice&gt;</code> <code>list&lt;ChoiceOption&gt;</code> <code>list&lt;ChoiceRecord&gt;</code> <code>list&lt;NotificationAction&gt;</code> <code>list&lt;NotificationRecord&gt;</code> <code>list&lt;NotifierCount&gt;</code> <code>list&lt;NotifierDay&gt;</code> <code>list&lt;PermissionDisplaySelection&gt;</code> <code>list&lt;PermissionTarget&gt;</code> <code>list&lt;RecordMetadata&gt;</code></td></tr>
+<tr><td>repeated record <span class="tag">[DEF-A9]</span></td><td><code>list&lt;AnswerContent&gt;</code> <code>list&lt;AnswerEntry&gt;</code> <code>list&lt;AnswerableChoice&gt;</code> <code>list&lt;ChoiceOption&gt;</code> <code>list&lt;ChoiceRecord&gt;</code> <code>list&lt;NotificationAction&gt;</code> <code>list&lt;NotificationRecord&gt;</code> <code>list&lt;NotifierCount&gt;</code> <code>list&lt;NotifierDay&gt;</code> <code>list&lt;OccurrenceChange&gt;</code> <code>list&lt;PermissionDisplaySelection&gt;</code> <code>list&lt;PermissionTarget&gt;</code> <code>list&lt;RecordMetadata&gt;</code></td></tr>
 <tr><td>string map <span class="tag">[DEF-A10]</span></td><td><code>map&lt;string,string&gt;</code></td></tr>
 </tbody></table></div>
 <h3 id="named-types">Named types <span class="tag">[DEF-T2]</span></h3>
@@ -295,6 +305,7 @@
 <tbody>
 <tr><td><code>CatalogueSlotName</code></td><td><code>string</code></td><td>—</td><td>—</td><td><code>length 1..64 UTF-8 bytes; pattern ascii_name</code></td></tr>
 <tr><td><code>CatalogueSlotValue</code></td><td><code>string</code></td><td>—</td><td>—</td><td><code>length ..800 UTF-8 bytes; pattern no_control</code></td></tr>
+<tr><td><code>OccurrenceId</code></td><td><code>string</code></td><td>—</td><td>—</td><td><code>length 1..128 UTF-8 bytes; pattern no_control</code></td></tr>
 </tbody></table></div>
 <h2 id="structs">Structs <span class="tag">[DEF-T1]</span></h2>
 <p class="meta">A field is required, or says when it is omitted <span class="tag">[DEF-A4]</span>. Each struct says on its own what it does with a field name it has never heard of <span class="tag">[DEF-A7]</span>. A wire name never moves; where a language must spell it differently the field says so <span class="tag">[DEF-A2]</span>.</p>
@@ -469,6 +480,24 @@
 <tbody>
 <tr><td>1</td><td><code>question</code></td><td><code>QuestionAsker</code></td><td>required</td><td>—</td></tr>
 <tr><td>2</td><td><code>content</code></td><td><code>CatalogueContent</code></td><td>optional · omitted when absent</td><td>—</td></tr>
+</tbody></table></div>
+<h3 id="struct-OccurrenceChange"><code>OccurrenceChange</code></h3>
+<p class="meta">unknown fields <code>refuse</code></p>
+<div class="wrap"><table>
+<thead><tr><th>id</th><th>field</th><th>type</th><th>presence</th><th>named elsewhere</th></tr></thead>
+<tbody>
+<tr><td>1</td><td><code>id</code></td><td><code>OccurrenceId</code></td><td>required; length 1..128 UTF-8 bytes; pattern no_control; refusal <code>bad_value</code></td><td>—</td></tr>
+<tr><td>2</td><td><code>kind</code></td><td><code>OccurrenceKind</code></td><td>required</td><td>—</td></tr>
+<tr><td>3</td><td><code>state</code></td><td><code>OccurrenceState</code></td><td>required</td><td>—</td></tr>
+</tbody></table></div>
+<h3 id="struct-OccurrenceChangePage"><code>OccurrenceChangePage</code></h3>
+<p class="meta">unknown fields <code>refuse</code></p>
+<div class="wrap"><table>
+<thead><tr><th>id</th><th>field</th><th>type</th><th>presence</th><th>named elsewhere</th></tr></thead>
+<tbody>
+<tr><td>1</td><td><code>outcome</code></td><td><code>OperatorPageOutcome</code></td><td>required</td><td>—</td></tr>
+<tr><td>2</td><td><code>changes</code></td><td><code>list&lt;OccurrenceChange&gt;</code></td><td>required; length ..256 entries; refusal <code>bad_value</code></td><td>—</td></tr>
+<tr><td>3</td><td><code>next</code></td><td><code>string</code></td><td>required; length ..256 UTF-8 bytes; refusal <code>bad_value</code></td><td>—</td></tr>
 </tbody></table></div>
 <h3 id="struct-RequestRef"><code>RequestRef</code></h3>
 <p class="meta">unknown fields <code>refuse</code></p>
@@ -835,6 +864,16 @@
 <tr><td>3</td><td><code>next</code></td><td><code>string</code></td><td>required</td><td>—</td></tr>
 <tr><td>4</td><td><code>complete</code></td><td><code>bool</code></td><td>required</td><td>—</td></tr>
 </tbody></table></div>
+<h3 id="struct-NotificationChangePage"><code>NotificationChangePage</code></h3>
+<p class="meta">unknown fields <code>refuse</code></p>
+<div class="wrap"><table>
+<thead><tr><th>id</th><th>field</th><th>type</th><th>presence</th><th>named elsewhere</th></tr></thead>
+<tbody>
+<tr><td>1</td><td><code>outcome</code></td><td><code>OperatorPageOutcome</code></td><td>required</td><td>—</td></tr>
+<tr><td>2</td><td><code>records</code></td><td><code>list&lt;NotificationRecord&gt;</code></td><td>required; length ..64 entries; refusal <code>bad_value</code></td><td>—</td></tr>
+<tr><td>3</td><td><code>removed</code></td><td><code>list&lt;string&gt;</code></td><td>required; length ..256 entries; element [] length 1..128 UTF-8 bytes; element [] pattern no_control; refusal <code>bad_value</code></td><td>—</td></tr>
+<tr><td>4</td><td><code>next</code></td><td><code>string</code></td><td>required; length ..256 UTF-8 bytes; refusal <code>bad_value</code></td><td>—</td></tr>
+</tbody></table></div>
 <h2 id="enums">Enumerations <span class="tag">[DEF-T5]</span></h2>
 <p>Enum fields carry JSON strings containing exact member wire spellings, never numeric IDs. Unknown names are preserved with grant and refused as bad_enum with refuse on read and write. Optional absent fields preserve presence separately from an empty string.</p>
 <p class="meta">An enumeration is a closed vocabulary of wire names, and each one says on its own what a reader does with a member it has never heard of <span class="tag">[DEF-A5]</span>.</p>
@@ -904,6 +943,29 @@
 <tbody>
 <tr><td>1</td><td><code>operator</code></td><td><code>operator</code></td></tr>
 <tr><td>2</td><td><code>responder</code></td><td><code>responder</code></td></tr>
+</tbody></table></div>
+<h3 id="enum-OccurrenceState"><code>OccurrenceState</code></h3>
+<p class="meta">a member this reader does not know is <code>refuse</code></p>
+<div class="wrap"><table>
+<thead><tr><th>id</th><th>member</th><th>wire</th></tr></thead>
+<tbody>
+<tr><td>1</td><td><code>pending</code></td><td><code>pending</code></td></tr>
+<tr><td>2</td><td><code>answered</code></td><td><code>answered</code></td></tr>
+<tr><td>3</td><td><code>enforced</code></td><td><code>enforced</code></td></tr>
+<tr><td>4</td><td><code>withdrawn</code></td><td><code>withdrawn</code></td></tr>
+<tr><td>5</td><td><code>expired</code></td><td><code>expired</code></td></tr>
+</tbody></table></div>
+<h3 id="enum-OccurrenceKind"><code>OccurrenceKind</code></h3>
+<p class="meta">a member this reader does not know is <code>refuse</code></p>
+<div class="wrap"><table>
+<thead><tr><th>id</th><th>member</th><th>wire</th></tr></thead>
+<tbody>
+<tr><td>1</td><td><code>question</code></td><td><code>question</code></td></tr>
+<tr><td>2</td><td><code>permission</code></td><td><code>permission</code></td></tr>
+<tr><td>3</td><td><code>choice</code></td><td><code>choice</code></td></tr>
+<tr><td>4</td><td><code>notification</code></td><td><code>notification</code></td></tr>
+<tr><td>5</td><td><code>terms</code></td><td><code>terms</code></td></tr>
+<tr><td>6</td><td><code>link</code></td><td><code>link</code></td></tr>
 </tbody></table></div>
 <h3 id="enum-ChoiceState"><code>ChoiceState</code></h3>
 <p class="meta">a member this reader does not know is <code>refuse</code></p>

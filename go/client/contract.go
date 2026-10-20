@@ -4,7 +4,7 @@ package client
 
 import (
 	wire "github.com/openabstractions/abstraction-asks/go/abstraction/asks/api"
-	contract1 "github.com/openabstractions/abstraction-asks/go/abstraction/asks/presenter"
+	presenter "github.com/openabstractions/abstraction-asks/go/abstraction/asks/presenter"
 )
 
 type Answer = wire.Answer
@@ -126,9 +126,26 @@ const ServiceErrorCodeUnknownVersion = wire.ServiceErrorCodeUnknownVersion
 const ServiceErrorCodeUnknownService = wire.ServiceErrorCodeUnknownService
 const ServiceErrorCodeUnknownMethod = wire.ServiceErrorCodeUnknownMethod
 const ServiceErrorCodeWrongMode = wire.ServiceErrorCodeWrongMode
+const ServiceErrorCodeInternal = wire.ServiceErrorCodeInternal
 
 func ServiceErrorCodeValues() []ServiceErrorCode { return wire.ServiceErrorCodeValues() }
 
-type FrameExchanger = contract1.FrameExchanger
-type PresenterClient = contract1.PresenterClient
-type PresenterTransport = contract1.PresenterTransport
+type FrameExchanger = presenter.FrameExchanger
+type LeaseOutcome = presenter.LeaseOutcome
+
+const LeaseOutcomeHeld = presenter.LeaseOutcomeHeld
+const LeaseOutcomeIdle = presenter.LeaseOutcomeIdle
+const LeaseOutcomeStale = presenter.LeaseOutcomeStale
+const LeaseOutcomeForbidden = presenter.LeaseOutcomeForbidden
+const LeaseOutcomeUnavailable = presenter.LeaseOutcomeUnavailable
+const LeaseOutcomeReleased = presenter.LeaseOutcomeReleased
+const LeaseOutcomeBusy = presenter.LeaseOutcomeBusy
+const LeaseOutcomeCompletion = presenter.LeaseOutcomeCompletion
+const LeaseOutcomeInvalid = presenter.LeaseOutcomeInvalid
+const LeaseOutcomeUnknown = presenter.LeaseOutcomeUnknown
+
+func LeaseOutcomeValues() []LeaseOutcome                 { return presenter.LeaseOutcomeValues() }
+func ParseLeaseOutcome(word string) (LeaseOutcome, bool) { return presenter.ParseLeaseOutcome(word) }
+
+type PresenterClient = presenter.PresenterClient
+type PresenterTransport = presenter.PresenterTransport

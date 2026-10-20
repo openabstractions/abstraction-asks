@@ -7,7 +7,10 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
+	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -36,10 +39,21 @@ func admitChoice(t *testing.T, b *Book, q wire.ChoiceRequest) wire.ChoiceObserva
 	}
 	return r
 }
+
+// choiceActorPath is a program path no other call returns. It names
+// nothing on disk and sits under a short fixed root: a catalogue slot holds
+// at most 200 characters (ASK-A2), and a path under the test's temporary
+// folder grows with the checkout's own path.
 func choiceActorPath(t *testing.T, name string) string {
 	t.Helper()
-	return filepath.Join(t.TempDir(), name)
+	root := "/oa-test"
+	if runtime.GOOS == "windows" {
+		root = `C:\oa-test`
+	}
+	return filepath.Join(root, strconv.FormatUint(choiceActors.Add(1), 10), name)
 }
+
+var choiceActors atomic.Uint64
 
 func TestOrdinaryImmutableReplayAndExactAcknowledgement(t *testing.T) {
 	b, clock := ordinaryBook(t)

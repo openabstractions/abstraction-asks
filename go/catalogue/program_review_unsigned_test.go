@@ -19,7 +19,7 @@ func TestUnsignedProgramReviewWordsAndOptions(t *testing.T) {
 		t.Fatal(err)
 	}
 	title, instruction, details, err := ProgramReviewPresentation(slots)
-	if err != nil || title != "Use the changed ComfyUI?" || instruction != "Use it only if you updated it yourself." ||
+	if err != nil || title != "Use the changed program for ComfyUI?" || instruction != "Allow OpenAbstractions to use this file if you updated the program yourself." ||
 		details != `Program: C:\Users\person\OAComfy\launch-helper.exe`+"\nCurrent file SHA-256: "+strings.Repeat("a", 64) {
 		t.Fatalf("%q %q %q %v", title, instruction, details, err)
 	}
@@ -34,15 +34,16 @@ func TestUnsignedProgramReviewWordsAndOptions(t *testing.T) {
 	}
 }
 
-// An unsigned review is one supported program with a title; a title belongs
-// to no other cause, and existing shipped reviews keep their encoding.
+// An unsigned review is one supported program with a title. Any titled
+// review names a supported program, and untitled shipped reviews keep their
+// encoding.
 func TestUnsignedProgramReviewFactsAreBounded(t *testing.T) {
 	shipped := ProgramReviewTarget{Program: `C:\fixture\provider.exe`, Revision: "revision", FileKey: "fixture-native-file", Image: strings.Repeat("a", 64), Spec: strings.Repeat("b", 64), Cause: "shipped:hash-mismatch", Supported: true}
 	for name, targets := range map[string][]ProgramReviewTarget{
-		"no title":         {func() ProgramReviewTarget { v := unsignedReviewTarget(); v.Title = ""; return v }()},
-		"unsupported":      {func() ProgramReviewTarget { v := unsignedReviewTarget(); v.Supported = false; return v }()},
-		"title on shipped": {func() ProgramReviewTarget { v := shipped; v.Title = "Provider"; return v }()},
-		"grouped":          {shipped, func() ProgramReviewTarget { v := unsignedReviewTarget(); v.Program = `C:\z.exe`; return v }()},
+		"no title":                     {func() ProgramReviewTarget { v := unsignedReviewTarget(); v.Title = ""; return v }()},
+		"unsupported":                  {func() ProgramReviewTarget { v := unsignedReviewTarget(); v.Supported = false; return v }()},
+		"title on unsupported shipped": {func() ProgramReviewTarget { v := shipped; v.Supported = false; v.Title = "Provider"; return v }()},
+		"grouped":                      {shipped, func() ProgramReviewTarget { v := unsignedReviewTarget(); v.Program = `C:\z.exe`; return v }()},
 	} {
 		if _, err := ProgramReviewSlots(ProgramReviewFacts{Targets: targets}); err == nil {
 			t.Fatal(name, "accepted")

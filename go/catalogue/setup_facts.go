@@ -146,7 +146,7 @@ func validateSetupFacts(f SetupQuestionFacts) error {
 		if len(f.Targets) != 0 || f.Code != nil || f.Picture != nil || f.Requester == "" || f.RequestUse != "video" || !validSetupVideo(*f.Video) {
 			return ErrBadSlot
 		}
-	} else if len(f.Targets) < 1 || len(f.Targets) > 16 || f.Code == nil && f.Picture == nil || f.RequestUse == "video" {
+	} else if len(f.Targets) > 16 || f.Code == nil && f.Picture == nil || f.RequestUse == "video" {
 		return ErrBadSlot
 	}
 	if f.Occurrence != "" {
@@ -179,7 +179,25 @@ func validateSetupFacts(f SetupQuestionFacts) error {
 			return ErrBadSlot
 		}
 	}
-	if (code > 0) != (f.Code != nil) || (picture == 1) != (f.Picture != nil) || picture > 1 {
+	if f.Video == nil && len(f.Targets) == 0 {
+		switch f.RequestUse {
+		case "code":
+			if f.Code == nil || f.Picture != nil {
+				return ErrBadSlot
+			}
+		case "image":
+			if f.Code != nil || f.Picture == nil || len(f.Picture.Permissions) != 0 {
+				return ErrBadSlot
+			}
+		case "":
+			// The person's own Setup run: the account's models, no app.
+			if f.Picture != nil && len(f.Picture.Permissions) != 0 {
+				return ErrBadSlot
+			}
+		default:
+			return ErrBadSlot
+		}
+	} else if (code > 0) != (f.Code != nil) || (picture == 1) != (f.Picture != nil) || picture > 1 {
 		return ErrBadSlot
 	}
 	ref := func(r SetupModelFact) bool {
@@ -457,14 +475,4 @@ func SetupFallbackFact(words string) (string, error) {
 		return "no_feature", nil
 	}
 	return "", errors.New("asks: unknown Setup fallback")
-}
-
-// Slot declarations are per catalogue key. Other questions keep their existing
-// 200-rune limit; native Setup rows use the carrier's existing 800-byte bound.
-func setupDeclaredSlots() []string {
-	keys := append([]string{}, setupFixedSlots...)
-	for i := 0; i < 16; i++ {
-		keys = append(keys, setupTargetSlot(i))
-	}
-	return keys
 }

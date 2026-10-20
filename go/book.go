@@ -10,6 +10,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	cas "github.com/openabstractions/abstraction-cas/go"
@@ -66,8 +67,10 @@ type Book struct {
 	liveWaitCount      int
 	presentationClaims map[PresentationSession]PresentationClaim
 	presentationSeen   map[PresentationSession]map[string]bool
-	popupRates         map[string]popupRate
-	popupTimes         []time.Time
+	// presentationGen counts each session slot's claims and releases.
+	presentationGen map[PresentationSession]uint64
+	popupRates      map[string]popupRate
+	popupTimes      []time.Time
 	// gate wakes every observation waiter when any record settles; each
 	// rereads its own record (WATCH-W3).
 	gate        *watch.Gate
@@ -82,6 +85,12 @@ type Book struct {
 	owner        string
 	// events receives raised and settled questions (SetQuestionEvents).
 	events QuestionEvents
+	// changes records committed occurrence changes for operator
+	// observations (ASK-O18); nil until first used.
+	changes *changeLog
+	// reserved is the owner scope the host asks in itself
+	// (ReserveOwnerScope); nil reserves none.
+	reserved atomic.Pointer[string]
 }
 
 func LoadBook(path string) (*Book, error) {
@@ -147,7 +156,7 @@ func (b *Book) Ask(a Ask, via listen.Seen) (Record, bool, error) {
 		return Record{}, false, errors.New("asks: use caller-bound application admission")
 	}
 	q, ok := Find(a.Key)
-	if !ok {
+	if !ok || retired(a.Key) {
 		return Record{}, false, fmt.Errorf("%w: %s", ErrUnknownQuestion, a.Key)
 	}
 	if strings.TrimSpace(a.Asker) == "" {

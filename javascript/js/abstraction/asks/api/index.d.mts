@@ -6,6 +6,7 @@ import type * as dependencyRights from "@openabstractions/rights";
 /** The frame transport a generated client calls: a facade binding or a connector's transport. */
 interface FrameTransport {
   exchangeFrame(frame: Uint8Array): Promise<Uint8Array>;
+  exchangeFrameTimed?(frame: Uint8Array, timedHead: Uint8Array, timedTail: Uint8Array): Promise<Uint8Array>;
   writeFrame(frame: Uint8Array): Promise<void>;
 }
 
@@ -303,6 +304,8 @@ export interface JsonRecords {
   QuestionAsker: QuestionAsker;
   CatalogueContent: CatalogueContent;
   QuestionContent: QuestionContent;
+  OccurrenceChange: OccurrenceChange;
+  OccurrenceChangePage: OccurrenceChangePage;
   RequestRef: RequestRef;
   ChoiceOption: ChoiceOption;
   ChoiceRequest: ChoiceRequest;
@@ -338,6 +341,7 @@ export interface JsonRecords {
   NotifierDay: NotifierDay;
   NotifierCount: NotifierCount;
   NotifierPage: NotifierPage;
+  NotificationChangePage: NotificationChangePage;
 }
 
 // Stable application action ID, 1..64 UTF-8 bytes without controls, and a
@@ -369,6 +373,20 @@ export declare class NotificationApplicationClient {
 }
 
 export declare const NotificationApplicationService: Readonly<{ wireName: "abstraction.asks/notification@1"; Client: typeof NotificationApplicationClient }>;
+
+// Notification occurrences changed after the caller's cursor, each as it stands
+// now with its presentation token, at most 64 records and 256 KiB. removed
+// lists the ids of occurrences no longer retained. An empty cursor returns
+// every retained occurrence. next continues from the last change returned, and
+// from the cursor given when none is. Gap means the cursor is older than the
+// retained changes or another host epoch: restart with an empty cursor.
+// Refusals carry no records and an empty next.
+export interface NotificationChangePage {
+  outcome: OperatorPageOutcome;
+  records: NotificationRecord[];
+  removed: string[];
+  next: string;
+}
 
 // Acted, dismissed and withdrawn carry the record as recorded; a replay of the
 // same outcome returns the original actor and time. Conflict means another
@@ -418,6 +436,9 @@ export declare class NotificationOperatorClient {
   withdrawProgram(program: string): Promise<NotificationDecision>;
   /** List per-program post counts for the last seven days under the same page rules (ASK-N6). */
   listNotifiers(cursor: string, limit: bigint): Promise<NotifierPage>;
+  /** Wait at most wait_ms for an admission, posting, action, dismissal, withdrawal, expiry or removal after cursor. Return at once when changes are ready. Operator authorization is rechecked after every read and before records return. A wait that ends with none returns page with no records. An earlier notification-operator@1 service answers unknown_method. */
+  observe(cursor: string, waitMs: bigint): Promise<NotificationChangePage>;
+  observePages(cursor: string, waitMs: bigint): AsyncIterableIterator<NotificationChangePage>;
 }
 
 export declare const NotificationOperatorService: Readonly<{ wireName: "abstraction.asks/notification-operator@1"; Client: typeof NotificationOperatorClient }>;
@@ -527,6 +548,39 @@ export interface NotifierPage {
 
 export type ObservationOutcome = (typeof ObservationOutcome)[keyof typeof ObservationOutcome];
 export declare const ObservationOutcome: Readonly<{ Pending: "pending"; Answered: "answered"; Unknown: "unknown"; Gone: "gone"; Invalid: "invalid"; Conflict: "conflict"; Forbidden: "forbidden"; Unavailable: "unavailable" }>;
+
+// One occurrence's state after a change. Kind names the operator read that
+// discloses it: question is ReadQuestionContent, permission is
+// permission-operator@1 ReadPermissionDetails, and choice is ReadChoice.
+// Pending is an admission. Answered is a recorded answer, a dismissal or an
+// acknowledged choice. Enforced is an answered Allow whose rights rule has
+// landed; an answer with no rights effect never reads enforced. Withdrawn is an
+// occurrence that left the Book unanswered or was released, and expired is one
+// whose pending deadline passed. The change carries no record: the operator
+// reads it by id under the same authorization.
+export interface OccurrenceChange {
+  id: string;
+  kind: OccurrenceKind;
+  state: OccurrenceState;
+}
+
+// After a cursor, at most 256 changes in the order they committed; next
+// continues from the last change returned, and is the cursor given when none
+// is. An empty cursor returns every pending occurrence as pending, with next at
+// the newest change. Gap means the cursor is older than the retained changes or
+// another host epoch: restart with an empty cursor. Refusals carry no changes
+// and an empty next.
+export interface OccurrenceChangePage {
+  outcome: OperatorPageOutcome;
+  changes: OccurrenceChange[];
+  next: string;
+}
+
+export type OccurrenceKind = (typeof OccurrenceKind)[keyof typeof OccurrenceKind];
+export declare const OccurrenceKind: Readonly<{ Question: "question"; Permission: "permission"; Choice: "choice"; Notification: "notification"; Terms: "terms"; Link: "link" }>;
+
+export type OccurrenceState = (typeof OccurrenceState)[keyof typeof OccurrenceState];
+export declare const OccurrenceState: Readonly<{ Pending: "pending"; Answered: "answered"; Enforced: "enforced"; Withdrawn: "withdrawn"; Expired: "expired" }>;
 
 // Record is present exactly for answered. Same ID and option replays the
 // original decision including its timestamp and kept/once meaning; another
@@ -801,6 +855,9 @@ export declare class QuestionOperatorClient {
   answerQuestionIfPending(id: string, option: string): Promise<OperatorDecision>;
   /** Read bounded pages of the retained answers to catalogue questions and ordinary choices that arrived through operator@1, permission-operator@1 or responder@1, newest first. Entries survive release, dismissal, acknowledgement and replay expiry for seven days after the answer, within the Book's answer-audit bound. complete_since_ms names the time from which the list is complete. The same operator authorization, caller/epoch/revision cursor binding and 1..64/256-KiB page bounds apply. An earlier operator@1 service answers unknown_method. */
   listAnswers(cursor: string, limit: bigint): Promise<AnswerEntryPage>;
+  /** Wait at most wait_ms for a change after cursor to an occurrence ListQuestions, ListPermissions or ListChoices would list: admission, answer, enforcement of an answered Allow, withdrawal and expiry. Return at once when changes are ready. Operator authorization is rechecked after every read and before changes return. A wait that ends with none returns page with no changes. Waiting changes nothing. An earlier operator@1 service answers unknown_method. */
+  observe(cursor: string, waitMs: bigint): Promise<OccurrenceChangePage>;
+  observePages(cursor: string, waitMs: bigint): AsyncIterableIterator<OccurrenceChangePage>;
 }
 
 export declare const QuestionOperatorService: Readonly<{ wireName: "abstraction.asks/operator@1"; Client: typeof QuestionOperatorClient }>;
@@ -914,7 +971,7 @@ export declare class ServiceError extends Error {
 }
 
 export type ServiceErrorCode = (typeof ServiceErrorCode)[keyof typeof ServiceErrorCode];
-export declare const ServiceErrorCode: Readonly<{ HandlerError: "handler_error"; InvalidResult: "invalid_result"; UnknownVersion: "unknown_version"; UnknownService: "unknown_service"; UnknownMethod: "unknown_method"; WrongMode: "wrong_mode" }>;
+export declare const ServiceErrorCode: Readonly<{ HandlerError: "handler_error"; InvalidResult: "invalid_result"; UnknownVersion: "unknown_version"; UnknownService: "unknown_service"; UnknownMethod: "unknown_method"; WrongMode: "wrong_mode"; Internal: "internal" }>;
 
 // Found carries the complete immutable trusted effect, its digest, app/service
 // origin and separately attributed purpose. Other outcomes have no effect and
@@ -928,6 +985,22 @@ export interface TypedPermissionDetails {
   purpose: string;
   display: PermissionDisplay | null;
 }
+
+export declare const asksApplicationContract: "abstraction.asks/application@1";
+
+export declare const asksApplicationV2Contract: "abstraction.asks/application@2";
+
+export declare const asksNotificationContract: "abstraction.asks/notification@1";
+
+export declare const asksNotificationOperatorContract: "abstraction.asks/notification-operator@1";
+
+export declare const asksOperatorContract: "abstraction.asks/operator@1";
+
+export declare const asksPermissionContract: "abstraction.asks/permission@1";
+
+export declare const asksPermissionOperatorContract: "abstraction.asks/permission-operator@1";
+
+export declare const asksResponderContract: "abstraction.asks/responder@1";
 
 export declare function decode(data: Uint8Array): Request;
 
@@ -973,6 +1046,8 @@ export declare function decodeChoiceRequest(data: Uint8Array): ChoiceRequest;
 
 export declare function decodeNotificationAction(data: Uint8Array): NotificationAction;
 
+export declare function decodeNotificationChangePage(data: Uint8Array): NotificationChangePage;
+
 export declare function decodeNotificationDecision(data: Uint8Array): NotificationDecision;
 
 export declare function decodeNotificationObservation(data: Uint8Array): NotificationObservation;
@@ -992,6 +1067,10 @@ export declare function decodeNotifierCount(data: Uint8Array): NotifierCount;
 export declare function decodeNotifierDay(data: Uint8Array): NotifierDay;
 
 export declare function decodeNotifierPage(data: Uint8Array): NotifierPage;
+
+export declare function decodeOccurrenceChange(data: Uint8Array): OccurrenceChange;
+
+export declare function decodeOccurrenceChangePage(data: Uint8Array): OccurrenceChangePage;
 
 export declare function decodeOperatorDecision(data: Uint8Array): OperatorDecision;
 
@@ -1081,6 +1160,8 @@ export declare function encodeChoiceRequest(v: ChoiceRequest): Uint8Array;
 
 export declare function encodeNotificationAction(v: NotificationAction): Uint8Array;
 
+export declare function encodeNotificationChangePage(v: NotificationChangePage): Uint8Array;
+
 export declare function encodeNotificationDecision(v: NotificationDecision): Uint8Array;
 
 export declare function encodeNotificationObservation(v: NotificationObservation): Uint8Array;
@@ -1100,6 +1181,10 @@ export declare function encodeNotifierCount(v: NotifierCount): Uint8Array;
 export declare function encodeNotifierDay(v: NotifierDay): Uint8Array;
 
 export declare function encodeNotifierPage(v: NotifierPage): Uint8Array;
+
+export declare function encodeOccurrenceChange(v: OccurrenceChange): Uint8Array;
+
+export declare function encodeOccurrenceChangePage(v: OccurrenceChangePage): Uint8Array;
 
 export declare function encodeOperatorDecision(v: OperatorDecision): Uint8Array;
 
@@ -1187,7 +1272,11 @@ export declare function newChoiceRecord(): ChoiceRecord;
 
 export declare function newChoiceRequest(): ChoiceRequest;
 
+export declare function newIdempotencyKey(): string;
+
 export declare function newNotificationAction(): NotificationAction;
+
+export declare function newNotificationChangePage(): NotificationChangePage;
 
 export declare function newNotificationDecision(): NotificationDecision;
 
@@ -1208,6 +1297,10 @@ export declare function newNotifierCount(): NotifierCount;
 export declare function newNotifierDay(): NotifierDay;
 
 export declare function newNotifierPage(): NotifierPage;
+
+export declare function newOccurrenceChange(): OccurrenceChange;
+
+export declare function newOccurrenceChangePage(): OccurrenceChangePage;
 
 export declare function newOperatorDecision(): OperatorDecision;
 
@@ -1256,6 +1349,22 @@ export declare function newTypedPermissionDetails(): TypedPermissionDetails;
 export declare const operations: readonly ["ask", "pending", "answered", "answer", "forget"];
 
 export declare const refusalCodes: readonly ["internal", "invalid_request", "caller_refused", "unknown_operation", "not_administrator", "withdrawn", "unknown_question", "unknown_option", "bad_slot", "nothing_pending", "no_record"];
+
+export declare function resolveAsksApplication(machine: { resolveService(contract: string, options?: { guarantees?: string[]; scope?: "any" | "local" | "remote"; waitMs?: number }): Promise<FrameTransport> }, options?: { guarantees?: string[]; scope?: "any" | "local" | "remote" }): Promise<QuestionApplicationClient>;
+
+export declare function resolveAsksApplicationV2(machine: { resolveService(contract: string, options?: { guarantees?: string[]; scope?: "any" | "local" | "remote"; waitMs?: number }): Promise<FrameTransport> }, options?: { guarantees?: string[]; scope?: "any" | "local" | "remote" }): Promise<ChoiceApplicationClient>;
+
+export declare function resolveAsksNotification(machine: { resolveService(contract: string, options?: { guarantees?: string[]; scope?: "any" | "local" | "remote"; waitMs?: number }): Promise<FrameTransport> }, options?: { guarantees?: string[]; scope?: "any" | "local" | "remote" }): Promise<NotificationApplicationClient>;
+
+export declare function resolveAsksNotificationOperator(machine: { resolveService(contract: string, options?: { guarantees?: string[]; scope?: "any" | "local" | "remote"; waitMs?: number }): Promise<FrameTransport> }, options?: { guarantees?: string[]; scope?: "any" | "local" | "remote" }): Promise<NotificationOperatorClient>;
+
+export declare function resolveAsksOperator(machine: { resolveService(contract: string, options?: { guarantees?: string[]; scope?: "any" | "local" | "remote"; waitMs?: number }): Promise<FrameTransport> }, options?: { guarantees?: string[]; scope?: "any" | "local" | "remote" }): Promise<QuestionOperatorClient>;
+
+export declare function resolveAsksPermission(machine: { resolveService(contract: string, options?: { guarantees?: string[]; scope?: "any" | "local" | "remote"; waitMs?: number }): Promise<FrameTransport> }, options?: { guarantees?: string[]; scope?: "any" | "local" | "remote" }): Promise<PermissionApplicationClient>;
+
+export declare function resolveAsksPermissionOperator(machine: { resolveService(contract: string, options?: { guarantees?: string[]; scope?: "any" | "local" | "remote"; waitMs?: number }): Promise<FrameTransport> }, options?: { guarantees?: string[]; scope?: "any" | "local" | "remote" }): Promise<PermissionOperatorClient>;
+
+export declare function resolveAsksResponder(machine: { resolveService(contract: string, options?: { guarantees?: string[]; scope?: "any" | "local" | "remote"; waitMs?: number }): Promise<FrameTransport> }, options?: { guarantees?: string[]; scope?: "any" | "local" | "remote" }): Promise<QuestionResponderClient>;
 
 export declare const resourceActions: readonly ["abstraction.asks/question.ask", "abstraction.asks/question.answer", "abstraction.asks/notification.post"];
 

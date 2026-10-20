@@ -44,7 +44,7 @@ func live(t *testing.T, b *asks.Book) (*Host, *client.Client, string) {
 			t.Error("host did not drain")
 		}
 	})
-	return h, client.New(endpoint), endpoint
+	return h, client.NewWithTransport(listen.FrameClient{Endpoint: endpoint}), endpoint
 }
 func question() wire.ApplicationQuestion {
 	return wire.ApplicationQuestion{RequestKey: "request", Key: "download.reach", Slots: map[string]string{"host": "example.com"}}
@@ -146,7 +146,7 @@ func TestApplicationCallerProcess(t *testing.T) {
 	if endpoint == "" {
 		return
 	}
-	c := client.New(endpoint)
+	c := client.NewWithTransport(listen.FrameClient{Endpoint: endpoint})
 	r, e := c.ObserveContext(context.Background(), "request", 0)
 	if e != nil || r.Outcome != wire.ObservationOutcomeUnknown {
 		os.Exit(4)
@@ -180,7 +180,7 @@ func TestApplicationExpiredBeforeIOAndWrongAccount(t *testing.T) {
 	done := make(chan error, 1)
 	go func() { done <- denied.Serve(context.Background()) }()
 	defer func() { denied.Close(); <-done }()
-	r, e := client.New(endpoint).AskContext(context.Background(), question())
+	r, e := client.NewWithTransport(listen.FrameClient{Endpoint: endpoint}).AskContext(context.Background(), question())
 	if e != nil || r.Outcome != wire.ObservationOutcomeForbidden || len(b.List(true)) != 0 {
 		t.Fatal(r, e)
 	}
@@ -229,7 +229,7 @@ func TestApplicationLostReplyReplaysSameAdmission(t *testing.T) {
 	done := make(chan error, 1)
 	go func() { done <- h.Serve(context.Background()) }()
 	defer func() { h.Close(); <-done }()
-	c := client.New(endpoint)
+	c := client.NewWithTransport(listen.FrameClient{Endpoint: endpoint})
 	ctx, cancel := context.WithCancel(context.Background())
 	result := make(chan error, 1)
 	go func() { _, e := c.AskContext(ctx, question()); result <- e }()

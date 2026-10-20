@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	wire "github.com/openabstractions/abstraction-asks/go/abstraction/asks/api"
+	presenter "github.com/openabstractions/abstraction-asks/go/abstraction/asks/presenter"
 	"github.com/openabstractions/abstraction-asks/go/typedpermission"
 	identity "github.com/openabstractions/abstraction-identity"
 	"github.com/openabstractions/abstraction-identity/listen"
@@ -15,10 +16,6 @@ import (
 )
 
 type Operator struct{ transport listen.FrameClient }
-
-func NewOperator(endpoint string) *Operator {
-	return NewOperatorWithTransport(listen.FrameClient{Endpoint: endpoint})
-}
 
 // NewOperatorWithTransport retains the caller's endpoint, server trust and waiting limits.
 func NewOperatorWithTransport(transport listen.FrameClient) *Operator {
@@ -214,4 +211,90 @@ func validOperatorRecord(r wire.RecordMetadata) bool {
 		}
 	}
 	return false
+}
+
+type (
+	OccurrenceChange       = wire.OccurrenceChange
+	OccurrenceChangePage   = wire.OccurrenceChangePage
+	OccurrenceKind         = wire.OccurrenceKind
+	OccurrenceState        = wire.OccurrenceState
+	NotificationChangePage = wire.NotificationChangePage
+	LeaseObservation       = presenter.LeaseObservation
+)
+
+const (
+	OccurrenceKindQuestion   = wire.OccurrenceKindQuestion
+	OccurrenceKindPermission = wire.OccurrenceKindPermission
+	OccurrenceKindChoice     = wire.OccurrenceKindChoice
+
+	OccurrenceStatePending   = wire.OccurrenceStatePending
+	OccurrenceStateAnswered  = wire.OccurrenceStateAnswered
+	OccurrenceStateEnforced  = wire.OccurrenceStateEnforced
+	OccurrenceStateWithdrawn = wire.OccurrenceStateWithdrawn
+	OccurrenceStateExpired   = wire.OccurrenceStateExpired
+)
+
+// OccurrenceKindValues returns every member of OccurrenceKind in declaration order, in a new slice.
+func OccurrenceKindValues() []OccurrenceKind { return wire.OccurrenceKindValues() }
+
+// OccurrenceStateValues returns every member of OccurrenceState in declaration order, in a new slice.
+func OccurrenceStateValues() []OccurrenceState { return wire.OccurrenceStateValues() }
+
+func validObserve(cursor string, waitMS int64) bool {
+	return len(cursor) <= 256 && utf8.ValidString(cursor) && waitMS >= 0 && waitMS <= 30000
+}
+
+// ObserveContext waits at most waitMS for changes after cursor to the
+// questions, permissions and choices this operator lists (ASK-O18). An empty
+// cursor reads every pending occurrence. An earlier service answers
+// unknown_method.
+func (c *Operator) ObserveContext(ctx context.Context, cursor string, waitMS int64) (OccurrenceChangePage, error) {
+	if err := ctx.Err(); err != nil {
+		return OccurrenceChangePage{}, err
+	}
+	if !validObserve(cursor, waitMS) {
+		return OccurrenceChangePage{}, errors.New("asks: invalid observation")
+	}
+	result, err := wire.NewQuestionOperatorClient(c.transport.WithWait(time.Duration(waitMS)*time.Millisecond).WithContext(ctx)).Observe(cursor, waitMS)
+	if err != nil {
+		return OccurrenceChangePage{}, err
+	}
+	if result.Outcome != wire.OperatorPageOutcomePage && (len(result.Changes) != 0 || result.Next != "") ||
+		result.Outcome == wire.OperatorPageOutcomePage && result.Next == "" {
+		return OccurrenceChangePage{}, errors.New("asks: malformed question changes")
+	}
+	return result, nil
+}
+
+// ObserveContext waits at most waitMS for notification changes after cursor
+// (ASK-O18). An empty cursor reads every scheduled and posted notification.
+func (c *NotificationOperator) ObserveContext(ctx context.Context, cursor string, waitMS int64) (NotificationChangePage, error) {
+	if err := ctx.Err(); err != nil {
+		return NotificationChangePage{}, err
+	}
+	if !validObserve(cursor, waitMS) {
+		return NotificationChangePage{}, errors.New("asks: invalid observation")
+	}
+	result, err := wire.NewNotificationOperatorClient(c.transport.WithWait(time.Duration(waitMS)*time.Millisecond).WithContext(ctx)).Observe(cursor, waitMS)
+	if err != nil {
+		return NotificationChangePage{}, err
+	}
+	if result.Outcome != wire.OperatorPageOutcomePage && (len(result.Records) != 0 || len(result.Removed) != 0 || result.Next != "") ||
+		result.Outcome == wire.OperatorPageOutcomePage && result.Next == "" {
+		return NotificationChangePage{}, errors.New("asks: malformed notification changes")
+	}
+	return result, nil
+}
+
+// ObserveLeaseContext waits at most waitMS while another lease holds this
+// session's presentation slot (presenter@1). lease names the occurrence the
+// caller will claim, or is empty.
+func (c *Operator) ObserveLeaseContext(ctx context.Context, lease, cursor string, waitMS int64) (LeaseObservation, error) {
+	if err := ctx.Err(); err != nil {
+		return LeaseObservation{}, err
+	}
+	if len(lease) > 128 || len(cursor) > 128 || waitMS < 0 || waitMS > 30000 {
+		return LeaseObservation{}, errors.New("asks: invalid lease observation")
+	}
+	return presenter.NewPresenterClient(c.transport.WithWait(time.Duration(waitMS)*time.Millisecond).WithContext(ctx)).ObserveLease(lease, cursor, waitMS)
 }

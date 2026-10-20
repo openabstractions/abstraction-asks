@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	wire "github.com/openabstractions/abstraction-asks/go/abstraction/asks/api"
+	"github.com/openabstractions/abstraction-identity/listen"
 	"testing"
 	"time"
 )
@@ -22,18 +23,15 @@ func TestObservationRefusesInventedAnswer(t *testing.T) {
 		}
 	}
 }
-func TestDefaultWaitingBudgetRemainsReusable(t *testing.T) {
-	c := New("unused")
-	long, e := c.WithTimeout(31 * time.Second)
-	if e != nil || long.transport.Timeout != 31*time.Second || c.transport.Timeout != 5*time.Second {
-		t.Fatal(e)
+func TestWaitingBudgetIsCallerConfigured(t *testing.T) {
+	c := NewWithTransport(listen.FrameClient{Endpoint: "unused"})
+	long := NewWithTransport(listen.FrameClient{Endpoint: "unused", Timeout: 31 * time.Second})
+	if long.transport.Timeout != 31*time.Second || c.transport.Timeout != 0 {
+		t.Fatal(long.transport.Timeout, c.transport.Timeout)
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	if _, e = c.AskContext(ctx, ApplicationQuestion{}); !errors.Is(e, context.Canceled) {
+	if _, e := c.AskContext(ctx, ApplicationQuestion{}); !errors.Is(e, context.Canceled) {
 		t.Fatal(e)
-	}
-	if _, e = c.WithTimeout(0); e == nil {
-		t.Fatal("unbounded timeout")
 	}
 }

@@ -23,12 +23,14 @@ var questionPresentations = map[string]PresentationFamily{
 	PairingKey:                PresentationPairingConsent,
 	"content.replace":         PresentationQuestion,
 	"rights.register":         PresentationQuestion,
-	projectEditQuestionKey:    PresentationQuestion,
+	BoxFolderChangeKey:        PresentationQuestion,
 	"download.reach":          PresentationQuestion,
 	FirstUseKey:               PresentationConsent,
 	SelfRegisteredKey:         PresentationConsent,
 	SystemSecurityLogKey:      PresentationConsent,
 	RightsChangeKey:           PresentationConsent,
+	MessagesFullToolsKey:      PresentationConsent,
+	EngineInstallKey:          PresentationConsent,
 	TypedPermissionKey:        PresentationConsent,
 }
 
@@ -42,6 +44,9 @@ func PresentationForQuestion(key string) PresentationFamily {
 			return PresentationInvalid
 		}
 		return family
+	}
+	if Retired(key) {
+		return PresentationQuestion
 	}
 	if _, known := Find(key); known || RuntimeOnlyKey(key) {
 		return PresentationInvalid

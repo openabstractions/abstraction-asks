@@ -73,7 +73,27 @@ const PairingKey = catalogue.PairingKey
 const ApplicationCommandOnceKey = catalogue.ApplicationCommandOnceKey
 const RightsChangeKey = catalogue.RightsChangeKey
 
+// MessagesFullToolsKey is the runtime's person-only S5 promotion question.
+const MessagesFullToolsKey = catalogue.MessagesFullToolsKey
+
+// EngineInstallKey is the runtime's person-only engine install question.
+const EngineInstallKey = catalogue.EngineInstallKey
+
 func Find(key string) (Question, bool) { q, ok := catalogue.Find(key); return Question(q), ok }
+
+// retired reports whether key names a retired question, which no program may
+// ask; Find still reads it for retained records.
+func retired(key string) bool { return catalogue.Retired(key) }
+
+// refusal is the question's first option that gives nothing and is not kept.
+func (q Question) refusal() (Option, bool) {
+	for _, o := range q.Options {
+		if !o.Yes && !o.Kept {
+			return o, true
+		}
+	}
+	return Option{}, false
+}
 func SelfRegistered(key, about, text string) (string, string, bool) {
 	return catalogue.SelfRegistered(key, about, text)
 }
@@ -126,7 +146,7 @@ func (b *Book) WithdrawRuntimeBound() ([]Record, error) {
 	err := b.changeApplication(func(f *book) error {
 		kept := f.Asks[:0]
 		for _, r := range f.Asks {
-			if q, ok := Find(r.Key); ok && q.RuntimeBound && r.Pending() {
+			if q, ok := Find(r.Key); ok && q.RuntimeBound && r.Pending() || catalogue.Retired(r.Key) && r.Pending() {
 				withdrawn = append(withdrawn, *r)
 				continue
 			}

@@ -3,6 +3,9 @@ package application
 import (
 	"context"
 	"encoding/json"
+	"github.com/openabstractions/abstraction-asks/go/typedpermission"
+	"github.com/openabstractions/abstraction-identity/fileid"
+	"github.com/openabstractions/abstraction-identity/remote"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -12,7 +15,6 @@ import (
 
 	asks "github.com/openabstractions/abstraction-asks/go"
 	wire "github.com/openabstractions/abstraction-asks/go/abstraction/asks/api"
-	"github.com/openabstractions/abstraction-asks/go/client"
 	identity "github.com/openabstractions/abstraction-identity"
 	"github.com/openabstractions/abstraction-identity/listen"
 )
@@ -51,7 +53,7 @@ func TestOperatorReadsBoundAskerProgram(t *testing.T) {
 	if err != nil || !reflect.DeepEqual(details, read.Details) {
 		t.Fatalf("the asker read must wrap the unchanged details: %+v %v", details, err)
 	}
-	shared, err := client.ReadAskerContext(ctx, op, "unused", asked.Answer.ID)
+	shared, err := typedpermission.ReadAskerContext(ctx, op, "unused", asked.Answer.ID, typedpermission.Validators{NativeProgram: fileid.ValidSubjectProgram, RemoteProgram: remote.ValidSubjectProgram, PackagedProgramPrefix: identity.PackagedProgramPrefix, AskerProgram: fileid.ValidOneBoxSubject, BoxTarget: fileid.ValidBoxAppSubject})
 	if err != nil || shared.Program != read.Program {
 		t.Fatalf("the shared reader must return the program: %+v %v", shared, err)
 	}

@@ -6,6 +6,10 @@ import "time"
 
 import "runtime/debug"
 
+import "log/slog"
+
+import "context"
+
 type Raw = string
 
 func escByte(out []byte, c byte) []byte {
@@ -336,11 +340,12 @@ const (
 	ServiceErrorCodeUnknownService ServiceErrorCode = "unknown_service"
 	ServiceErrorCodeUnknownMethod  ServiceErrorCode = "unknown_method"
 	ServiceErrorCodeWrongMode      ServiceErrorCode = "wrong_mode"
+	ServiceErrorCodeInternal       ServiceErrorCode = "internal"
 )
 
 // ServiceErrorCodeValues returns every member of ServiceErrorCode in declaration order, in a new slice.
 func ServiceErrorCodeValues() []ServiceErrorCode {
-	return []ServiceErrorCode{ServiceErrorCodeHandlerError, ServiceErrorCodeInvalidResult, ServiceErrorCodeUnknownVersion, ServiceErrorCodeUnknownService, ServiceErrorCodeUnknownMethod, ServiceErrorCodeWrongMode}
+	return []ServiceErrorCode{ServiceErrorCodeHandlerError, ServiceErrorCodeInvalidResult, ServiceErrorCodeUnknownVersion, ServiceErrorCodeUnknownService, ServiceErrorCodeUnknownMethod, ServiceErrorCodeWrongMode, ServiceErrorCodeInternal}
 }
 
 // IsKnown reports whether v is a declared member of ServiceErrorCode.
@@ -349,7 +354,7 @@ func (v ServiceErrorCode) IsKnown() bool { return v.Known() }
 // Known reports whether v is a member of ServiceErrorCode.
 func (v ServiceErrorCode) Known() bool {
 	switch v {
-	case ServiceErrorCodeHandlerError, ServiceErrorCodeInvalidResult, ServiceErrorCodeUnknownVersion, ServiceErrorCodeUnknownService, ServiceErrorCodeUnknownMethod, ServiceErrorCodeWrongMode:
+	case ServiceErrorCodeHandlerError, ServiceErrorCodeInvalidResult, ServiceErrorCodeUnknownVersion, ServiceErrorCodeUnknownService, ServiceErrorCodeUnknownMethod, ServiceErrorCodeWrongMode, ServiceErrorCodeInternal:
 		return true
 	}
 	return false
@@ -951,6 +956,15 @@ type HoldNotice struct {
 	ExpiresMs int64
 }
 
+// Released means this session's presentation slot is free, so a Claim may hold
+// it. Busy means another lease still holds it when the wait ends. Stale means
+// the named occurrence is no longer pending. next is the slot's change cursor
+// for the next call. Forbidden, unavailable and invalid carry an empty next.
+type LeaseObservation struct {
+	Outcome LeaseOutcome
+	Next    string
+}
+
 // The one refusal record every OA service carries beside a refusing outcome
 // (RIGHTS-E3; conventions CONV-E4). source names the authority that refused:
 // rights, credentials, license, terms, identity or os. decision is denied for
@@ -1054,11 +1068,18 @@ type oaPresenterReleaseArguments struct {
 	Shown bool
 }
 
+type oaPresenterObserveLeaseArguments struct {
+	Lease  string
+	Cursor string
+	WaitMs int64
+}
+
 type oaServiceFrame struct {
 	Version   int32
 	Service   string
 	Method    string
 	Arguments Raw
+	TimeoutMs *int64
 }
 
 type oaServiceReply struct {
@@ -1100,6 +1121,10 @@ type oaPresenterRenewResult struct {
 
 type oaPresenterReleaseResult struct {
 	Value Lease
+}
+
+type oaPresenterObserveLeaseResult struct {
+	Value LeaseObservation
 }
 
 func encLease(out []byte, v *Lease, depth int) []byte {
@@ -1198,6 +1223,30 @@ func encHoldNotice(out []byte, v *HoldNotice, depth int) []byte {
 		out = append(out, ':', ' ')
 		out = num(out, v.ExpiresMs)
 	}
+	out = append(out, '\n')
+	out = pad(out, depth)
+	return append(out, '}')
+}
+
+func encLeaseObservation(out []byte, v *LeaseObservation, depth int) []byte {
+	if n := len(v.Next); n > 128 {
+		panic(&Refusal{Word: "bad_value", Offset: 0})
+	}
+	if !(v.Outcome).Known() {
+		panic(&Refusal{Word: "bad_enum", Offset: 0})
+	}
+	out = append(out, '{')
+	out = append(out, '\n')
+	out = pad(out, depth+1)
+	out = esc(out, "outcome")
+	out = append(out, ':', ' ')
+	out = esc(out, v.Outcome.String())
+	out = append(out, ',')
+	out = append(out, '\n')
+	out = pad(out, depth+1)
+	out = esc(out, "next")
+	out = append(out, ':', ' ')
+	out = esc(out, v.Next)
 	out = append(out, '\n')
 	out = pad(out, depth)
 	return append(out, '}')
@@ -1658,6 +1707,39 @@ func encOAPresenterReleaseArguments(out []byte, v *oaPresenterReleaseArguments, 
 	return append(out, '}')
 }
 
+func encOAPresenterObserveLeaseArguments(out []byte, v *oaPresenterObserveLeaseArguments, depth int) []byte {
+	if n := len(v.Lease); n > 128 {
+		panic(&Refusal{Word: "bad_value", Offset: 0})
+	}
+	if n := len(v.Cursor); n > 128 {
+		panic(&Refusal{Word: "bad_value", Offset: 0})
+	}
+	if v.WaitMs < 0 || v.WaitMs > 30000 {
+		panic(&Refusal{Word: "bad_value", Offset: 0})
+	}
+	out = append(out, '{')
+	out = append(out, '\n')
+	out = pad(out, depth+1)
+	out = esc(out, "lease")
+	out = append(out, ':', ' ')
+	out = esc(out, v.Lease)
+	out = append(out, ',')
+	out = append(out, '\n')
+	out = pad(out, depth+1)
+	out = esc(out, "cursor")
+	out = append(out, ':', ' ')
+	out = esc(out, v.Cursor)
+	out = append(out, ',')
+	out = append(out, '\n')
+	out = pad(out, depth+1)
+	out = esc(out, "wait_ms")
+	out = append(out, ':', ' ')
+	out = num(out, v.WaitMs)
+	out = append(out, '\n')
+	out = pad(out, depth)
+	return append(out, '}')
+}
+
 func encOAServiceFrame(out []byte, v *oaServiceFrame, depth int) []byte {
 	out = append(out, '{')
 	out = append(out, '\n')
@@ -1683,6 +1765,14 @@ func encOAServiceFrame(out []byte, v *oaServiceFrame, depth int) []byte {
 	out = esc(out, "arguments")
 	out = append(out, ':', ' ')
 	out = append(out, v.Arguments...)
+	if v.TimeoutMs != nil {
+		out = append(out, ',')
+		out = append(out, '\n')
+		out = pad(out, depth+1)
+		out = esc(out, "timeout_ms")
+		out = append(out, ':', ' ')
+		out = num(out, *v.TimeoutMs)
+	}
 	out = append(out, '\n')
 	out = pad(out, depth)
 	return append(out, '}')
@@ -1825,6 +1915,18 @@ func encOAPresenterReleaseResult(out []byte, v *oaPresenterReleaseResult, depth 
 	out = esc(out, "value")
 	out = append(out, ':', ' ')
 	out = encLease(out, &v.Value, depth+1)
+	out = append(out, '\n')
+	out = pad(out, depth)
+	return append(out, '}')
+}
+
+func encOAPresenterObserveLeaseResult(out []byte, v *oaPresenterObserveLeaseResult, depth int) []byte {
+	out = append(out, '{')
+	out = append(out, '\n')
+	out = pad(out, depth+1)
+	out = esc(out, "value")
+	out = append(out, ':', ' ')
+	out = encLeaseObservation(out, &v.Value, depth+1)
 	out = append(out, '\n')
 	out = pad(out, depth)
 	return append(out, '}')
@@ -2866,6 +2968,85 @@ func (r *reader) decodeHoldNotice() (*HoldNotice, error) {
 		return nil, r.refuse("bad_value")
 	}
 	if n := len(v.Token); n != 0 && (n < 32 || n > 32) {
+		return nil, r.refuse("bad_value")
+	}
+	if !(v.Outcome).Known() {
+		return nil, r.refuse("bad_enum")
+	}
+	return v, nil
+}
+
+func (r *reader) decodeLeaseObservation() (*LeaseObservation, error) {
+	if r.at() != '{' {
+		return nil, r.refuse("wrong_type")
+	}
+	if err := r.enter(); err != nil {
+		return nil, err
+	}
+	r.pos++
+	v := &LeaseObservation{}
+	var seen uint32
+	r.ws()
+	if r.at() != '}' {
+		for {
+			r.ws()
+			if r.at() != '"' {
+				return nil, r.refuse("malformed")
+			}
+			key, err := r.str()
+			if err != nil {
+				return nil, err
+			}
+			r.ws()
+			if r.at() != ':' {
+				return nil, r.refuse("malformed")
+			}
+			r.pos++
+			r.ws()
+			switch key {
+			case "outcome":
+				if seen&1 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 1
+				x, err := r.str()
+				if err != nil {
+					return nil, err
+				}
+				word, ok := ParseLeaseOutcome(x)
+				if !ok {
+					return nil, r.refuse("bad_enum")
+				}
+				v.Outcome = word
+			case "next":
+				if seen&2 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 2
+				x, err := r.str()
+				if err != nil {
+					return nil, err
+				}
+				v.Next = x
+			default:
+				return nil, r.refuse("unknown_field")
+			}
+			r.ws()
+			if r.at() != ',' {
+				break
+			}
+			r.pos++
+		}
+	}
+	if r.at() != '}' {
+		return nil, r.refuse("malformed")
+	}
+	r.pos++
+	r.depth--
+	if seen&3 != 3 {
+		return nil, r.refuse("missing_field")
+	}
+	if n := len(v.Next); n > 128 {
 		return nil, r.refuse("bad_value")
 	}
 	if !(v.Outcome).Known() {
@@ -3992,6 +4173,94 @@ func (r *reader) decodeOAPresenterReleaseArguments() (*oaPresenterReleaseArgumen
 	return v, nil
 }
 
+func (r *reader) decodeOAPresenterObserveLeaseArguments() (*oaPresenterObserveLeaseArguments, error) {
+	if r.at() != '{' {
+		return nil, r.refuse("wrong_type")
+	}
+	if err := r.enter(); err != nil {
+		return nil, err
+	}
+	r.pos++
+	v := &oaPresenterObserveLeaseArguments{}
+	var seen uint32
+	r.ws()
+	if r.at() != '}' {
+		for {
+			r.ws()
+			if r.at() != '"' {
+				return nil, r.refuse("malformed")
+			}
+			key, err := r.str()
+			if err != nil {
+				return nil, err
+			}
+			r.ws()
+			if r.at() != ':' {
+				return nil, r.refuse("malformed")
+			}
+			r.pos++
+			r.ws()
+			switch key {
+			case "lease":
+				if seen&1 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 1
+				x, err := r.str()
+				if err != nil {
+					return nil, err
+				}
+				v.Lease = x
+			case "cursor":
+				if seen&2 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 2
+				x, err := r.str()
+				if err != nil {
+					return nil, err
+				}
+				v.Cursor = x
+			case "wait_ms":
+				if seen&4 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 4
+				x, err := r.integer(-9223372036854775808, 9223372036854775807)
+				if err != nil {
+					return nil, err
+				}
+				v.WaitMs = x
+			default:
+				return nil, r.refuse("unknown_field")
+			}
+			r.ws()
+			if r.at() != ',' {
+				break
+			}
+			r.pos++
+		}
+	}
+	if r.at() != '}' {
+		return nil, r.refuse("malformed")
+	}
+	r.pos++
+	r.depth--
+	if seen&7 != 7 {
+		return nil, r.refuse("missing_field")
+	}
+	if n := len(v.Lease); n > 128 {
+		return nil, r.refuse("bad_value")
+	}
+	if n := len(v.Cursor); n > 128 {
+		return nil, r.refuse("bad_value")
+	}
+	if v.WaitMs < 0 || v.WaitMs > 30000 {
+		return nil, r.refuse("bad_value")
+	}
+	return v, nil
+}
+
 func (r *reader) decodeOAServiceFrame() (*oaServiceFrame, error) {
 	if r.at() != '{' {
 		return nil, r.refuse("wrong_type")
@@ -4060,6 +4329,16 @@ func (r *reader) decodeOAServiceFrame() (*oaServiceFrame, error) {
 					return nil, err
 				}
 				v.Arguments = x
+			case "timeout_ms":
+				if seen&16 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 16
+				x, err := r.integer(-9223372036854775808, 9223372036854775807)
+				if err != nil {
+					return nil, err
+				}
+				v.TimeoutMs = &x
 			default:
 				return nil, r.refuse("unknown_field")
 			}
@@ -4662,6 +4941,65 @@ func (r *reader) decodeOAPresenterReleaseResult() (*oaPresenterReleaseResult, er
 	return v, nil
 }
 
+func (r *reader) decodeOAPresenterObserveLeaseResult() (*oaPresenterObserveLeaseResult, error) {
+	if r.at() != '{' {
+		return nil, r.refuse("wrong_type")
+	}
+	if err := r.enter(); err != nil {
+		return nil, err
+	}
+	r.pos++
+	v := &oaPresenterObserveLeaseResult{}
+	var seen uint32
+	r.ws()
+	if r.at() != '}' {
+		for {
+			r.ws()
+			if r.at() != '"' {
+				return nil, r.refuse("malformed")
+			}
+			key, err := r.str()
+			if err != nil {
+				return nil, err
+			}
+			r.ws()
+			if r.at() != ':' {
+				return nil, r.refuse("malformed")
+			}
+			r.pos++
+			r.ws()
+			switch key {
+			case "value":
+				if seen&1 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 1
+				x, err := r.decodeLeaseObservation()
+				if err != nil {
+					return nil, err
+				}
+				v.Value = *x
+			default:
+				return nil, r.refuse("unknown_field")
+			}
+			r.ws()
+			if r.at() != ',' {
+				break
+			}
+			r.pos++
+		}
+	}
+	if r.at() != '}' {
+		return nil, r.refuse("malformed")
+	}
+	r.pos++
+	r.depth--
+	if seen&1 != 1 {
+		return nil, r.refuse("missing_field")
+	}
+	return v, nil
+}
+
 func Decode(in []byte) (*Lease, error) {
 	r := &reader{buf: in}
 	r.ws()
@@ -4704,6 +5042,13 @@ func ToJSON(v any) (out []byte, err error) {
 			return nil, &Refusal{Word: "wrong_type"}
 		}
 		return encHoldNotice(nil, v, 0), nil
+	case LeaseObservation:
+		return encLeaseObservation(nil, &v, 0), nil
+	case *LeaseObservation:
+		if v == nil {
+			return nil, &Refusal{Word: "wrong_type"}
+		}
+		return encLeaseObservation(nil, v, 0), nil
 	case EndpointRefusalDetail:
 		return encEndpointRefusalDetail(nil, &v, 0), nil
 	case *EndpointRefusalDetail:
@@ -4768,6 +5113,20 @@ func FromJSON(data []byte, v any) error {
 			return &Refusal{Word: "wrong_type"}
 		}
 		x, err := r.decodeHoldNotice()
+		if err != nil {
+			return err
+		}
+		r.ws()
+		if r.pos < len(r.buf) {
+			return r.refuse("trailing_bytes")
+		}
+		*p = *x
+		return nil
+	case *LeaseObservation:
+		if p == nil {
+			return &Refusal{Word: "wrong_type"}
+		}
+		x, err := r.decodeLeaseObservation()
 		if err != nil {
 			return err
 		}
@@ -4886,6 +5245,93 @@ func servicePayload(frame []byte) (*oaServiceFrame, error) {
 	return v, nil
 }
 
+// CallContext is the context a handler of frame runs under: parent, the
+// transport's call context, which ends when the caller's connection closes,
+// ending also when the caller's remaining time the envelope carries runs out
+// (timeout_ms, abstraction-ipc IPC-A1). A frame without timeout_ms keeps
+// parent's own deadline, the server's documented default.
+func CallContext(parent context.Context, frame []byte) (context.Context, context.CancelFunc) {
+	v, err := servicePayload(frame)
+	if err != nil {
+		return context.WithCancel(parent)
+	}
+	return callContext(parent, v)
+}
+
+// maxTimeoutMs is 100 years: a timeout_ms above it reads as absent (IPC-A1).
+const maxTimeoutMs = int64(100 * 365 * 24 * 3600 * 1000)
+
+func callContext(parent context.Context, v *oaServiceFrame) (context.Context, context.CancelFunc) {
+	if v.TimeoutMs == nil || *v.TimeoutMs > maxTimeoutMs {
+		return context.WithCancel(parent)
+	}
+	ms := *v.TimeoutMs
+	if ms < 0 {
+		ms = 0
+	}
+	return context.WithTimeout(parent, time.Duration(ms)*time.Millisecond)
+}
+
+// RetimedFrame is frame with its timeout_ms set to timeoutMs, or removed when
+// timeoutMs is nil, for a relay that forwards a frame it received
+// (abstraction-ipc IPC-D2): the remainder to a peer that reads it, nothing to
+// one that did not advertise it (IPC-S6).
+func RetimedFrame(frame []byte, timeoutMs *int64) (out []byte, err error) {
+	defer func() {
+		if p := recover(); p != nil {
+			if e, ok := p.(*Refusal); ok {
+				out = nil
+				err = e
+			} else {
+				panic(p)
+			}
+		}
+	}()
+	v, err := servicePayload(frame)
+	if err != nil {
+		return nil, err
+	}
+	v.TimeoutMs = timeoutMs
+	out = encOAServiceFrame(nil, v, 0)
+	if _, err = servicePayload(out); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// exchangeTimed sends a client's frame. A transport whose peer reads
+// timeout_ms (IPC-S6) has it rebuilt with the call's remaining milliseconds
+// when it writes; any other transport sends frame as it is.
+func exchangeTimed(t interface{}, frame []byte, v oaServiceFrame) ([]byte, error) {
+	if x, ok := t.(interface {
+		ExchangeFrameTimed([]byte, func(int64) ([]byte, error)) ([]byte, error)
+	}); ok {
+		return x.ExchangeFrameTimed(frame, func(ms int64) (out []byte, err error) {
+			defer func() {
+				if p := recover(); p != nil {
+					if e, ok := p.(*Refusal); ok {
+						out = nil
+						err = e
+					} else {
+						panic(p)
+					}
+				}
+			}()
+			v.TimeoutMs = &ms
+			out = encOAServiceFrame(nil, &v, 0)
+			if _, err = servicePayload(out); err != nil {
+				return nil, err
+			}
+			return out, nil
+		})
+	}
+	x, ok := t.(interface{ ExchangeFrame([]byte) ([]byte, error) })
+	if !ok {
+		return nil, DispatchError("wrong_mode")
+	}
+	return x.ExchangeFrame(frame)
+}
+
 // ExchangeFrame returns the response associated with this call. Correlation,
 // serialization and deadlines belong to the transport, not this codec.
 type FrameExchanger interface {
@@ -4953,13 +5399,13 @@ func serviceReply(v *oaServiceFrame, payload Raw, err error) (frame []byte, outE
 	}()
 	reply := oaServiceReply{Version: 1, Service: v.Service, Method: v.Method, Ok: err == nil, Payload: payload}
 	if err != nil {
-		e := oaServiceError{Code: string(ServiceErrorCodeHandlerError), Message: "handler failed"}
+		e := oaServiceError{Code: string(ServiceErrorCodeInternal), Message: "handler failed"}
 		switch x := err.(type) {
 		case *ServiceError:
 			if x.Code != "" {
 				e.Code = string(x.Code)
+				e.Message = x.Message
 			}
-			e.Message = x.Message
 		case DispatchError:
 			e.Code = string(x)
 			e.Message = ""
@@ -4979,7 +5425,12 @@ func serviceReply(v *oaServiceFrame, payload Raw, err error) (frame []byte, outE
 	return frame, nil
 }
 
-// handlerPanic writes a recovered handler panic and its stack to standard error.
+// handlerPanicSlog is log/slog's handler as this package found it; a program
+// that replaces it receives handler panics (logging LOG-S18).
+var handlerPanicSlog = slog.Default().Handler()
+
+// handlerPanic writes a recovered handler panic and its stack to standard
+// error, and to the program's own slog handler when it installed one.
 func handlerPanic(service, method string, p interface{}) {
 	value := "a value that is neither a string nor an error"
 	func() {
@@ -4993,7 +5444,14 @@ func handlerPanic(service, method string, p interface{}) {
 			value = v.String()
 		}
 	}()
-	print(service, " ", method, ": handler panic: ", value, "\n", string(debug.Stack()))
+	stack := string(debug.Stack())
+	print(service, " ", method, ": handler panic: ", value, "\n", stack)
+	go func() {
+		defer func() { _ = recover() }()
+		if slog.Default().Handler() != handlerPanicSlog {
+			slog.Error("handler panic", "crash.kind", "panic", "crash.source", "dispatcher", "crash.service", service, "crash.method", method, "crash.value", value, "crash.stack", stack)
+		}
+	}()
 }
 
 // EndpointContract is abstraction.facade/endpoint@1, which every dispatcher
@@ -5111,6 +5569,18 @@ func ServeEndpoint(frame []byte, program, version string, services ...ServedServ
 
 // ServeEndpointWithChecks supplies one program-level observation list.
 func ServeEndpointWithChecks(frame []byte, program, version string, checks []EndpointProducerCheck, services ...ServedService) ([]byte, error) {
+	return serveEndpoint(context.Background(), frame, program, version, checks, services...)
+}
+
+// ServeEndpointContext is ServeEndpoint under the transport's call context,
+// which ends when the caller's connection closes. Each service answers
+// through its ExchangeFrameContext, whose handler runs under ctx ending also
+// at the caller's timeout_ms.
+func ServeEndpointContext(ctx context.Context, frame []byte, program, version string, services ...ServedService) ([]byte, error) {
+	return serveEndpoint(ctx, frame, program, version, nil, services...)
+}
+
+func serveEndpoint(ctx context.Context, frame []byte, program, version string, checks []EndpointProducerCheck, services ...ServedService) ([]byte, error) {
 	v, err := servicePayload(frame)
 	if err != nil {
 		return nil, err
@@ -5125,6 +5595,11 @@ func ServeEndpointWithChecks(frame []byte, program, version string, checks []End
 	for _, service := range services {
 		if service.ServiceContract() != v.Service {
 			continue
+		}
+		if exchanger, ok := service.(interface {
+			ExchangeFrameContext(context.Context, []byte) ([]byte, error)
+		}); ok {
+			return exchanger.ExchangeFrameContext(ctx, frame)
 		}
 		if exchanger, ok := service.(interface{ ExchangeFrame([]byte) ([]byte, error) }); ok {
 			return exchanger.ExchangeFrame(frame)
@@ -5205,7 +5680,7 @@ func ServeEndpointRemote(frame []byte, program, version string, admit func(contr
 		defer func() {
 			if p := recover(); p != nil {
 				handlerPanic(v.Service, v.Method+" admission", p)
-				err = &ServiceError{Code: ServiceErrorCodeHandlerError, Message: "handler failed"}
+				err = &ServiceError{Code: ServiceErrorCodeInternal, Message: "handler failed"}
 			}
 		}()
 		return admit(v.Service, v.Method, profile)
@@ -5267,6 +5742,63 @@ func RemoteMethodProfile(service interface{}, contract, method string) string {
 	return "local"
 }
 
+// contextTransport sends each frame under one context. A context already done
+// sends nothing; otherwise the frame goes through the transport's
+// ExchangeFrameContext or WriteFrameContext when it has them, as
+// listen.FrameClient does, or its ExchangeFrame or WriteFrame.
+type contextTransport struct {
+	transport interface{}
+	ctx       context.Context
+}
+
+func withContext(transport interface{}, ctx context.Context) contextTransport {
+	if c, ok := transport.(contextTransport); ok {
+		transport = c.transport
+	}
+	return contextTransport{transport: transport, ctx: ctx}
+}
+func (c contextTransport) ExchangeFrame(frame []byte) ([]byte, error) {
+	if err := c.ctx.Err(); err != nil {
+		return nil, err
+	}
+	if t, ok := c.transport.(interface {
+		ExchangeFrameContext(context.Context, []byte) ([]byte, error)
+	}); ok {
+		return t.ExchangeFrameContext(c.ctx, frame)
+	}
+	t, ok := c.transport.(interface{ ExchangeFrame([]byte) ([]byte, error) })
+	if !ok {
+		return nil, DispatchError("wrong_mode")
+	}
+	return t.ExchangeFrame(frame)
+}
+func (c contextTransport) ExchangeFrameTimed(frame []byte, timed func(int64) ([]byte, error)) ([]byte, error) {
+	if err := c.ctx.Err(); err != nil {
+		return nil, err
+	}
+	if t, ok := c.transport.(interface {
+		ExchangeFrameTimedContext(context.Context, []byte, func(int64) ([]byte, error)) ([]byte, error)
+	}); ok {
+		return t.ExchangeFrameTimedContext(c.ctx, frame, timed)
+	}
+	return c.ExchangeFrame(frame)
+}
+func (c contextTransport) WriteFrame(frame []byte) error {
+	if err := c.ctx.Err(); err != nil {
+		return err
+	}
+	if t, ok := c.transport.(interface {
+		WriteFrameContext(context.Context, []byte) error
+	}); ok {
+		return t.WriteFrameContext(c.ctx, frame)
+	}
+	t, ok := c.transport.(interface{ WriteFrame([]byte) error })
+	if !ok {
+		return DispatchError("wrong_mode")
+	}
+	return t.WriteFrame(frame)
+}
+
 type Presenter interface {
 	ReadHoldNotice() (HoldNotice, error)
 	AckHoldNotice(token string) (Lease, error)
@@ -5275,6 +5807,7 @@ type Presenter interface {
 	BeginProviderCompletion(token string) (Lease, error)
 	Renew(token string) (Lease, error)
 	Release(token string, shown bool) (Lease, error)
+	ObserveLease(lease, cursor string, waitMs int64) (LeaseObservation, error)
 }
 type PresenterTransport interface {
 	FrameExchanger
@@ -5283,8 +5816,26 @@ type PresenterClient struct{ transport PresenterTransport }
 
 func NewPresenterClient(t PresenterTransport) *PresenterClient { return &PresenterClient{transport: t} }
 
-type PresenterDispatcher struct{ Handler Presenter }
+type PresenterDispatcher struct {
+	Handler Presenter
+	// HandlerFor, when set, makes the handler of each call, under a context that
+	// ends when the caller's connection closes or its timeout_ms runs out
+	// (CallContext). It answers in place of Handler.
+	HandlerFor func(ctx context.Context) Presenter
+}
 
+func (d *PresenterDispatcher) handler(ctx context.Context, v *oaServiceFrame) (Presenter, context.CancelFunc) {
+	if d.HandlerFor == nil {
+		return d.Handler, func() {}
+	}
+	ctx, cancel := callContext(ctx, v)
+	return d.HandlerFor(ctx), cancel
+}
+
+// WithContext returns a client that sends each call under ctx.
+func (c *PresenterClient) WithContext(ctx context.Context) *PresenterClient {
+	return &PresenterClient{transport: withContext(c.transport, ctx)}
+}
 func (d *PresenterDispatcher) RemoteMethodProfile(contract, method string) (string, bool) {
 	if contract == "abstraction.facade/endpoint@1" && method == "Describe" {
 		return "see", true
@@ -5310,6 +5861,8 @@ func (d *PresenterDispatcher) RemoteMethodProfile(contract, method string) (stri
 		return "local", true
 	case "Release":
 		return "local", true
+	case "ObserveLease":
+		return "local", true
 	}
 	return "local", false
 }
@@ -5330,7 +5883,7 @@ func (c *PresenterClient) ReadHoldNotice() (result HoldNotice, err error) {
 		return
 	}
 	var response []byte
-	response, err = c.transport.ExchangeFrame(frame)
+	response, err = exchangeTimed(c.transport, frame, v)
 	if err != nil {
 		return
 	}
@@ -5372,7 +5925,7 @@ func (c *PresenterClient) AckHoldNotice(token string) (result Lease, err error) 
 		return
 	}
 	var response []byte
-	response, err = c.transport.ExchangeFrame(frame)
+	response, err = exchangeTimed(c.transport, frame, v)
 	if err != nil {
 		return
 	}
@@ -5414,7 +5967,7 @@ func (c *PresenterClient) Start(token string) (result Lease, err error) {
 		return
 	}
 	var response []byte
-	response, err = c.transport.ExchangeFrame(frame)
+	response, err = exchangeTimed(c.transport, frame, v)
 	if err != nil {
 		return
 	}
@@ -5456,7 +6009,7 @@ func (c *PresenterClient) Claim(id string) (result Lease, err error) {
 		return
 	}
 	var response []byte
-	response, err = c.transport.ExchangeFrame(frame)
+	response, err = exchangeTimed(c.transport, frame, v)
 	if err != nil {
 		return
 	}
@@ -5498,7 +6051,7 @@ func (c *PresenterClient) BeginProviderCompletion(token string) (result Lease, e
 		return
 	}
 	var response []byte
-	response, err = c.transport.ExchangeFrame(frame)
+	response, err = exchangeTimed(c.transport, frame, v)
 	if err != nil {
 		return
 	}
@@ -5540,7 +6093,7 @@ func (c *PresenterClient) Renew(token string) (result Lease, err error) {
 		return
 	}
 	var response []byte
-	response, err = c.transport.ExchangeFrame(frame)
+	response, err = exchangeTimed(c.transport, frame, v)
 	if err != nil {
 		return
 	}
@@ -5582,7 +6135,7 @@ func (c *PresenterClient) Release(token string, shown bool) (result Lease, err e
 		return
 	}
 	var response []byte
-	response, err = c.transport.ExchangeFrame(frame)
+	response, err = exchangeTimed(c.transport, frame, v)
 	if err != nil {
 		return
 	}
@@ -5606,6 +6159,69 @@ func (c *PresenterClient) Release(token string, shown bool) (result Lease, err e
 	}
 	result = decoded.Value
 	return
+}
+func (c *PresenterClient) ObserveLease(lease, cursor string, waitMs int64) (result LeaseObservation, err error) {
+	defer func() {
+		if p := recover(); p != nil {
+			if e, ok := p.(*Refusal); ok {
+				err = e
+			} else {
+				panic(p)
+			}
+		}
+	}()
+	args := oaPresenterObserveLeaseArguments{Lease: lease, Cursor: cursor, WaitMs: waitMs}
+	v := oaServiceFrame{Version: 1, Service: "abstraction.asks/presenter@1", Method: "ObserveLease", Arguments: Raw(encOAPresenterObserveLeaseArguments(nil, &args, 1))}
+	frame := encOAServiceFrame(nil, &v, 0)
+	if _, err = servicePayload(frame); err != nil {
+		return
+	}
+	var response []byte
+	response, err = exchangeTimed(c.transport, frame, v)
+	if err != nil {
+		return
+	}
+	var payload Raw
+	payload, err = serviceResponse(response, v.Service, v.Method)
+	if err != nil {
+		return
+	}
+	r := &reader{buf: []byte(payload), depth: 1}
+	r.ws()
+	var decoded *oaPresenterObserveLeaseResult
+	decoded, err = r.decodeOAPresenterObserveLeaseResult()
+	if err != nil {
+		return
+	}
+	_ = decoded
+	r.ws()
+	if r.pos != len(r.buf) {
+		err = r.refuse("trailing_bytes")
+		return
+	}
+	result = decoded.Value
+	return
+}
+
+// ObserveLeasePages yields one bounded observation per request. A later range resumes
+// at the last successful cursor after an error; no call is retried inside a request.
+func (c *PresenterClient) ObserveLeasePages(lease, cursor string, waitMs int64) func(func(LeaseObservation, error) bool) {
+	return func(_observeYield func(LeaseObservation, error) bool) {
+		if waitMs < 0 || waitMs > 30000 {
+			var _observePage LeaseObservation
+			_observeYield(_observePage, &ServiceError{Code: "invalid_request", Message: "observe wait_ms is 0..30000"})
+			return
+		}
+		for {
+			_observePage, _observeErr := c.ObserveLease(lease, cursor, waitMs)
+			if _observeErr == nil {
+				cursor = _observePage.Next
+			}
+			if !_observeYield(_observePage, _observeErr) || _observeErr != nil {
+				return
+			}
+		}
+	}
 }
 
 // DescribeService is this dispatcher's service as abstraction.facade/endpoint@1 Describe lists it:
@@ -5636,7 +6252,7 @@ func (d *PresenterDispatcher) ServiceContract() string { return "abstraction.ask
 
 // DescribeServiceDefinitionHash is gen --hash over the canonical service definition.
 func (d *PresenterDispatcher) DescribeServiceDefinitionHash() string {
-	return "sha256:cd3f7756d396a4f7af01cff00890ef3b236c4de7b82786bd6f4e0cf6b09ccbc9"
+	return "sha256:73017ef49f258fd602e4f29bce2cdf6c932119746fd3945884c2ac7062e9007c"
 }
 func (d *PresenterDispatcher) WriteFrame(frame []byte) error {
 	v, err := servicePayload(frame)
@@ -5661,11 +6277,22 @@ func (d *PresenterDispatcher) WriteFrame(frame []byte) error {
 		return DispatchError("wrong_mode")
 	case "Release":
 		return DispatchError("wrong_mode")
+	case "ObserveLease":
+		return DispatchError("wrong_mode")
 	default:
 		return DispatchError("unknown_method")
 	}
 }
+
+// ExchangeFrame answers one request frame outside any transport call.
 func (d *PresenterDispatcher) ExchangeFrame(frame []byte) ([]byte, error) {
+	return d.ExchangeFrameContext(context.Background(), frame)
+}
+
+// ExchangeFrameContext answers one request frame. ctx is the transport's call
+// context, which ends when the caller's connection closes; HandlerFor's handler
+// runs under it, ending also at the caller's timeout_ms.
+func (d *PresenterDispatcher) ExchangeFrameContext(ctx context.Context, frame []byte) ([]byte, error) {
 	v, err := servicePayload(frame)
 	if err != nil {
 		return nil, err
@@ -5691,7 +6318,9 @@ func (d *PresenterDispatcher) ExchangeFrame(frame []byte) ([]byte, error) {
 		if r.pos != len(r.buf) {
 			return serviceReply(v, "", r.refuse("trailing_bytes"))
 		}
-		payload, err := d.invokeReadHoldNotice(args)
+		h, done := d.handler(ctx, v)
+		defer done()
+		payload, err := d.invokeReadHoldNotice(h, args)
 		return serviceReply(v, payload, err)
 	case "AckHoldNotice":
 		r := &reader{buf: []byte(v.Arguments), depth: 1}
@@ -5704,7 +6333,9 @@ func (d *PresenterDispatcher) ExchangeFrame(frame []byte) ([]byte, error) {
 		if r.pos != len(r.buf) {
 			return serviceReply(v, "", r.refuse("trailing_bytes"))
 		}
-		payload, err := d.invokeAckHoldNotice(args)
+		h, done := d.handler(ctx, v)
+		defer done()
+		payload, err := d.invokeAckHoldNotice(h, args)
 		return serviceReply(v, payload, err)
 	case "Start":
 		r := &reader{buf: []byte(v.Arguments), depth: 1}
@@ -5717,7 +6348,9 @@ func (d *PresenterDispatcher) ExchangeFrame(frame []byte) ([]byte, error) {
 		if r.pos != len(r.buf) {
 			return serviceReply(v, "", r.refuse("trailing_bytes"))
 		}
-		payload, err := d.invokeStart(args)
+		h, done := d.handler(ctx, v)
+		defer done()
+		payload, err := d.invokeStart(h, args)
 		return serviceReply(v, payload, err)
 	case "Claim":
 		r := &reader{buf: []byte(v.Arguments), depth: 1}
@@ -5730,7 +6363,9 @@ func (d *PresenterDispatcher) ExchangeFrame(frame []byte) ([]byte, error) {
 		if r.pos != len(r.buf) {
 			return serviceReply(v, "", r.refuse("trailing_bytes"))
 		}
-		payload, err := d.invokeClaim(args)
+		h, done := d.handler(ctx, v)
+		defer done()
+		payload, err := d.invokeClaim(h, args)
 		return serviceReply(v, payload, err)
 	case "BeginProviderCompletion":
 		r := &reader{buf: []byte(v.Arguments), depth: 1}
@@ -5743,7 +6378,9 @@ func (d *PresenterDispatcher) ExchangeFrame(frame []byte) ([]byte, error) {
 		if r.pos != len(r.buf) {
 			return serviceReply(v, "", r.refuse("trailing_bytes"))
 		}
-		payload, err := d.invokeBeginProviderCompletion(args)
+		h, done := d.handler(ctx, v)
+		defer done()
+		payload, err := d.invokeBeginProviderCompletion(h, args)
 		return serviceReply(v, payload, err)
 	case "Renew":
 		r := &reader{buf: []byte(v.Arguments), depth: 1}
@@ -5756,7 +6393,9 @@ func (d *PresenterDispatcher) ExchangeFrame(frame []byte) ([]byte, error) {
 		if r.pos != len(r.buf) {
 			return serviceReply(v, "", r.refuse("trailing_bytes"))
 		}
-		payload, err := d.invokeRenew(args)
+		h, done := d.handler(ctx, v)
+		defer done()
+		payload, err := d.invokeRenew(h, args)
 		return serviceReply(v, payload, err)
 	case "Release":
 		r := &reader{buf: []byte(v.Arguments), depth: 1}
@@ -5769,13 +6408,30 @@ func (d *PresenterDispatcher) ExchangeFrame(frame []byte) ([]byte, error) {
 		if r.pos != len(r.buf) {
 			return serviceReply(v, "", r.refuse("trailing_bytes"))
 		}
-		payload, err := d.invokeRelease(args)
+		h, done := d.handler(ctx, v)
+		defer done()
+		payload, err := d.invokeRelease(h, args)
+		return serviceReply(v, payload, err)
+	case "ObserveLease":
+		r := &reader{buf: []byte(v.Arguments), depth: 1}
+		r.ws()
+		args, err := r.decodeOAPresenterObserveLeaseArguments()
+		if err != nil {
+			return serviceReply(v, "", err)
+		}
+		r.ws()
+		if r.pos != len(r.buf) {
+			return serviceReply(v, "", r.refuse("trailing_bytes"))
+		}
+		h, done := d.handler(ctx, v)
+		defer done()
+		payload, err := d.invokeObserveLease(h, args)
 		return serviceReply(v, payload, err)
 	default:
 		return serviceReply(v, "", DispatchError("unknown_method"))
 	}
 }
-func (d *PresenterDispatcher) invokeReadHoldNotice(args *oaPresenterReadHoldNoticeArguments) (payload Raw, err error) {
+func (d *PresenterDispatcher) invokeReadHoldNotice(h Presenter, args *oaPresenterReadHoldNoticeArguments) (payload Raw, err error) {
 	defer func() {
 		if p := recover(); p != nil {
 			payload = ""
@@ -5783,12 +6439,12 @@ func (d *PresenterDispatcher) invokeReadHoldNotice(args *oaPresenterReadHoldNoti
 				err = &ServiceError{Code: ServiceErrorCodeInvalidResult}
 			} else {
 				handlerPanic("abstraction.asks/presenter@1", "ReadHoldNotice", p)
-				err = &ServiceError{Code: ServiceErrorCodeHandlerError, Message: "handler failed"}
+				err = &ServiceError{Code: ServiceErrorCodeInternal, Message: "handler failed"}
 			}
 		}
 	}()
 	var result HoldNotice
-	result, err = d.Handler.ReadHoldNotice()
+	result, err = h.ReadHoldNotice()
 	if err != nil {
 		return
 	}
@@ -5808,7 +6464,7 @@ func (d *PresenterDispatcher) invokeReadHoldNotice(args *oaPresenterReadHoldNoti
 	}
 	return
 }
-func (d *PresenterDispatcher) invokeAckHoldNotice(args *oaPresenterAckHoldNoticeArguments) (payload Raw, err error) {
+func (d *PresenterDispatcher) invokeAckHoldNotice(h Presenter, args *oaPresenterAckHoldNoticeArguments) (payload Raw, err error) {
 	defer func() {
 		if p := recover(); p != nil {
 			payload = ""
@@ -5816,12 +6472,12 @@ func (d *PresenterDispatcher) invokeAckHoldNotice(args *oaPresenterAckHoldNotice
 				err = &ServiceError{Code: ServiceErrorCodeInvalidResult}
 			} else {
 				handlerPanic("abstraction.asks/presenter@1", "AckHoldNotice", p)
-				err = &ServiceError{Code: ServiceErrorCodeHandlerError, Message: "handler failed"}
+				err = &ServiceError{Code: ServiceErrorCodeInternal, Message: "handler failed"}
 			}
 		}
 	}()
 	var result Lease
-	result, err = d.Handler.AckHoldNotice(args.Token)
+	result, err = h.AckHoldNotice(args.Token)
 	if err != nil {
 		return
 	}
@@ -5841,7 +6497,7 @@ func (d *PresenterDispatcher) invokeAckHoldNotice(args *oaPresenterAckHoldNotice
 	}
 	return
 }
-func (d *PresenterDispatcher) invokeStart(args *oaPresenterStartArguments) (payload Raw, err error) {
+func (d *PresenterDispatcher) invokeStart(h Presenter, args *oaPresenterStartArguments) (payload Raw, err error) {
 	defer func() {
 		if p := recover(); p != nil {
 			payload = ""
@@ -5849,12 +6505,12 @@ func (d *PresenterDispatcher) invokeStart(args *oaPresenterStartArguments) (payl
 				err = &ServiceError{Code: ServiceErrorCodeInvalidResult}
 			} else {
 				handlerPanic("abstraction.asks/presenter@1", "Start", p)
-				err = &ServiceError{Code: ServiceErrorCodeHandlerError, Message: "handler failed"}
+				err = &ServiceError{Code: ServiceErrorCodeInternal, Message: "handler failed"}
 			}
 		}
 	}()
 	var result Lease
-	result, err = d.Handler.Start(args.Token)
+	result, err = h.Start(args.Token)
 	if err != nil {
 		return
 	}
@@ -5874,7 +6530,7 @@ func (d *PresenterDispatcher) invokeStart(args *oaPresenterStartArguments) (payl
 	}
 	return
 }
-func (d *PresenterDispatcher) invokeClaim(args *oaPresenterClaimArguments) (payload Raw, err error) {
+func (d *PresenterDispatcher) invokeClaim(h Presenter, args *oaPresenterClaimArguments) (payload Raw, err error) {
 	defer func() {
 		if p := recover(); p != nil {
 			payload = ""
@@ -5882,12 +6538,12 @@ func (d *PresenterDispatcher) invokeClaim(args *oaPresenterClaimArguments) (payl
 				err = &ServiceError{Code: ServiceErrorCodeInvalidResult}
 			} else {
 				handlerPanic("abstraction.asks/presenter@1", "Claim", p)
-				err = &ServiceError{Code: ServiceErrorCodeHandlerError, Message: "handler failed"}
+				err = &ServiceError{Code: ServiceErrorCodeInternal, Message: "handler failed"}
 			}
 		}
 	}()
 	var result Lease
-	result, err = d.Handler.Claim(args.ID)
+	result, err = h.Claim(args.ID)
 	if err != nil {
 		return
 	}
@@ -5907,7 +6563,7 @@ func (d *PresenterDispatcher) invokeClaim(args *oaPresenterClaimArguments) (payl
 	}
 	return
 }
-func (d *PresenterDispatcher) invokeBeginProviderCompletion(args *oaPresenterBeginProviderCompletionArguments) (payload Raw, err error) {
+func (d *PresenterDispatcher) invokeBeginProviderCompletion(h Presenter, args *oaPresenterBeginProviderCompletionArguments) (payload Raw, err error) {
 	defer func() {
 		if p := recover(); p != nil {
 			payload = ""
@@ -5915,12 +6571,12 @@ func (d *PresenterDispatcher) invokeBeginProviderCompletion(args *oaPresenterBeg
 				err = &ServiceError{Code: ServiceErrorCodeInvalidResult}
 			} else {
 				handlerPanic("abstraction.asks/presenter@1", "BeginProviderCompletion", p)
-				err = &ServiceError{Code: ServiceErrorCodeHandlerError, Message: "handler failed"}
+				err = &ServiceError{Code: ServiceErrorCodeInternal, Message: "handler failed"}
 			}
 		}
 	}()
 	var result Lease
-	result, err = d.Handler.BeginProviderCompletion(args.Token)
+	result, err = h.BeginProviderCompletion(args.Token)
 	if err != nil {
 		return
 	}
@@ -5940,7 +6596,7 @@ func (d *PresenterDispatcher) invokeBeginProviderCompletion(args *oaPresenterBeg
 	}
 	return
 }
-func (d *PresenterDispatcher) invokeRenew(args *oaPresenterRenewArguments) (payload Raw, err error) {
+func (d *PresenterDispatcher) invokeRenew(h Presenter, args *oaPresenterRenewArguments) (payload Raw, err error) {
 	defer func() {
 		if p := recover(); p != nil {
 			payload = ""
@@ -5948,12 +6604,12 @@ func (d *PresenterDispatcher) invokeRenew(args *oaPresenterRenewArguments) (payl
 				err = &ServiceError{Code: ServiceErrorCodeInvalidResult}
 			} else {
 				handlerPanic("abstraction.asks/presenter@1", "Renew", p)
-				err = &ServiceError{Code: ServiceErrorCodeHandlerError, Message: "handler failed"}
+				err = &ServiceError{Code: ServiceErrorCodeInternal, Message: "handler failed"}
 			}
 		}
 	}()
 	var result Lease
-	result, err = d.Handler.Renew(args.Token)
+	result, err = h.Renew(args.Token)
 	if err != nil {
 		return
 	}
@@ -5973,7 +6629,7 @@ func (d *PresenterDispatcher) invokeRenew(args *oaPresenterRenewArguments) (payl
 	}
 	return
 }
-func (d *PresenterDispatcher) invokeRelease(args *oaPresenterReleaseArguments) (payload Raw, err error) {
+func (d *PresenterDispatcher) invokeRelease(h Presenter, args *oaPresenterReleaseArguments) (payload Raw, err error) {
 	defer func() {
 		if p := recover(); p != nil {
 			payload = ""
@@ -5981,12 +6637,12 @@ func (d *PresenterDispatcher) invokeRelease(args *oaPresenterReleaseArguments) (
 				err = &ServiceError{Code: ServiceErrorCodeInvalidResult}
 			} else {
 				handlerPanic("abstraction.asks/presenter@1", "Release", p)
-				err = &ServiceError{Code: ServiceErrorCodeHandlerError, Message: "handler failed"}
+				err = &ServiceError{Code: ServiceErrorCodeInternal, Message: "handler failed"}
 			}
 		}
 	}()
 	var result Lease
-	result, err = d.Handler.Release(args.Token, args.Shown)
+	result, err = h.Release(args.Token, args.Shown)
 	if err != nil {
 		return
 	}
@@ -5995,6 +6651,39 @@ func (d *PresenterDispatcher) invokeRelease(args *oaPresenterReleaseArguments) (
 	r := &reader{buf: []byte(payload), depth: 1}
 	r.ws()
 	if _, e := r.decodeOAPresenterReleaseResult(); e != nil {
+		payload = ""
+		err = &ServiceError{Code: ServiceErrorCodeInvalidResult}
+		return
+	}
+	r.ws()
+	if r.pos != len(r.buf) {
+		payload = ""
+		err = &ServiceError{Code: ServiceErrorCodeInvalidResult}
+	}
+	return
+}
+func (d *PresenterDispatcher) invokeObserveLease(h Presenter, args *oaPresenterObserveLeaseArguments) (payload Raw, err error) {
+	defer func() {
+		if p := recover(); p != nil {
+			payload = ""
+			if _, ok := p.(*Refusal); ok {
+				err = &ServiceError{Code: ServiceErrorCodeInvalidResult}
+			} else {
+				handlerPanic("abstraction.asks/presenter@1", "ObserveLease", p)
+				err = &ServiceError{Code: ServiceErrorCodeInternal, Message: "handler failed"}
+			}
+		}
+	}()
+	var result LeaseObservation
+	result, err = h.ObserveLease(args.Lease, args.Cursor, args.WaitMs)
+	if err != nil {
+		return
+	}
+	value := oaPresenterObserveLeaseResult{Value: result}
+	payload = Raw(encOAPresenterObserveLeaseResult(nil, &value, 1))
+	r := &reader{buf: []byte(payload), depth: 1}
+	r.ws()
+	if _, e := r.decodeOAPresenterObserveLeaseResult(); e != nil {
 		payload = ""
 		err = &ServiceError{Code: ServiceErrorCodeInvalidResult}
 		return

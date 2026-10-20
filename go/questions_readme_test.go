@@ -33,9 +33,21 @@ var rightsEffects = map[string]map[string]string{
 		"allow":   "applies the requested rights change, which lasts until removed",
 		"not_now": "nothing changes",
 	},
+	MessagesFullToolsKey: {
+		"allow":   "this sender's messages may use all of the agent's tools in this conversation for 24 hours; no rule is written",
+		"not_now": "nothing changes; the turn stays reply-only",
+	},
+	EngineInstallKey: {
+		"install": "the runtime declares the Catalog's engine package; no rule is written",
+		"not_now": "nothing is declared",
+	},
 	PairingKey: {
 		"once":   "pairs the computers; the listed permissions last until removed in the Panel",
 		"refuse": "nothing is paired",
+	},
+	BoxFolderChangeKey: {
+		"allow":  "the box may change files in the folder until the person removes it",
+		"refuse": "the box does not get the folder; asked again next time",
 	},
 }
 
@@ -99,20 +111,6 @@ func TestContentReplaceQuestionHasExactServiceOwnedPromptAndOneTimeChoice(t *tes
 	want := "ComfyUI requests a one-time replacement of model.safetensors with model-klein.safetensors. Request R7KD expires 2026-09-29 14:30 UTC."
 	if text != want {
 		t.Fatalf("rendered prompt %q, want %q", text, want)
-	}
-}
-
-func TestOpenCodeProjectQuestionIsOneTimeFolderAccess(t *testing.T) {
-	q, ok := Find("opencode.project.edit")
-	if !ok || q.About != "folder" || !strings.Contains(q.Text, "edit and delete") || !strings.Contains(q.Text, "including its subfolders") {
-		t.Fatalf("folder disclosure missing: %+v", q)
-	}
-	once, ok := q.Option("once")
-	if !ok || !once.Yes || once.Kept {
-		t.Fatalf("folder permission must be one-time: %+v", once)
-	}
-	if _, ok := q.Option("allow"); ok {
-		t.Fatal("folder grant offers a persistent allow")
 	}
 }
 

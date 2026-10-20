@@ -113,6 +113,13 @@
       "trait": "readonly"
     },
     {
+      "class": "read",
+      "contract": "abstraction.asks/operator@1",
+      "idempotency_key": "",
+      "method": "Observe",
+      "trait": "readonly"
+    },
+    {
       "class": "submit",
       "contract": "abstraction.asks/application@2",
       "idempotency_key": "request.request_ref.key",
@@ -299,6 +306,13 @@
       "contract": "abstraction.asks/notification-operator@1",
       "idempotency_key": "",
       "method": "ListNotifiers",
+      "trait": "readonly"
+    },
+    {
+      "class": "read",
+      "contract": "abstraction.asks/notification-operator@1",
+      "idempotency_key": "",
+      "method": "Observe",
       "trait": "readonly"
     }
   ]

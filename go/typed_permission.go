@@ -40,8 +40,11 @@ func ValidTypedPermission(p TypedPermission) bool {
 func PermissionEffectDigest(e rightswire.PermissionEffect) string {
 	return typedpermission.PermissionEffectDigest(e)
 }
-func CloneTypedPermission(p TypedPermission) TypedPermission {
-	return TypedPermission(typedpermission.ClonePermission(typedpermission.Permission(p)))
+// CloneTypedPermission copies p through the generated codecs; a value the
+// codec refuses is the error.
+func CloneTypedPermission(p TypedPermission) (TypedPermission, error) {
+	out, err := typedpermission.ClonePermission(typedpermission.Permission(p))
+	return TypedPermission(out), err
 }
 
 func typedFingerprint(p TypedPermission) string {
@@ -132,14 +135,17 @@ func (b *Book) askTypedPermission(scope, display, requestKey string, p TypedPerm
 	if !b.application || !ValidTypedPermission(p) || p.Effect.Subject.Account != b.owner || !ValidRequestKey(scope) || !ValidRequestKey(requestKey) || display == "" {
 		return Record{}, "invalid", nil
 	}
-	p = CloneTypedPermission(p)
+	p, err := CloneTypedPermission(p)
+	if err != nil {
+		return Record{}, "invalid", nil
+	}
 	fingerprint := typedFingerprint(p)
 	options := typedpermission.Options(once)
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	var out Record
 	outcome := "unknown"
-	err := b.changeApplication(func(f *book) error {
+	err = b.changeApplication(func(f *book) error {
 		if authorize != nil {
 			if err := authorize(); err != nil {
 				return err
@@ -249,7 +255,14 @@ func (b *Book) WithdrawSettledPermission(id string, settled func(TypedPermission
 	unchanged := errors.New("asks: nothing withdrawn")
 	err := b.changeApplication(func(f *book) error {
 		i := f.index(id)
-		if i < 0 || f.Asks[i].TypedPermission == nil || !f.Asks[i].Pending() || !settled(CloneTypedPermission(*f.Asks[i].TypedPermission)) {
+		if i < 0 || f.Asks[i].TypedPermission == nil || !f.Asks[i].Pending() {
+			return unchanged
+		}
+		p, err := CloneTypedPermission(*f.Asks[i].TypedPermission)
+		if err != nil {
+			return err
+		}
+		if !settled(p) {
 			return unchanged
 		}
 		f.Asks = slices.Delete(f.Asks, i, i+1)
@@ -308,5 +321,5 @@ func (b *Book) AnswerLegacyApplicationAuthorized(id, option string, pending bool
 }
 
 func permissionValidators() typedpermission.Validators {
-	return typedpermission.Validators{NativeProgram: fileid.ValidSubjectProgram, RemoteProgram: remote.ValidSubjectProgram, PackagedProgramPrefix: identity.PackagedProgramPrefix}
+	return typedpermission.Validators{NativeProgram: fileid.ValidSubjectProgram, RemoteProgram: remote.ValidSubjectProgram, PackagedProgramPrefix: identity.PackagedProgramPrefix, AskerProgram: fileid.ValidOneBoxSubject, BoxTarget: fileid.ValidBoxAppSubject}
 }

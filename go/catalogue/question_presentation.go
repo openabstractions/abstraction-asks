@@ -9,7 +9,9 @@ import (
 // QuestionView is a catalogue question's native popup words, rendered from
 // the occurrence's retained slots (architect popup ruling 2026-11-10): one
 // plain question naming the app and the action, at most one short body
-// sentence, and the exact values behind Show details. The stored record text
+// sentence, and the exact values behind Show details. Request codes, expiry
+// times, keys and sources belong in Details (architect ruling 2026-11-22,
+// popup-style-and-asks). The stored record text
 // is unchanged; every client that reads the record still reads it.
 type QuestionView struct {
 	Heading string
@@ -35,14 +37,21 @@ func QuestionPopupChoices(key string) (PopupChoicePolicy, bool) {
 		return PopupChoicePolicy{Labels: map[string]string{"once": "Allow"}, CloseLabel: "Not now"}, true
 	case "download.reach":
 		return PopupChoicePolicy{Labels: map[string]string{"allow": "Allow", "refuse": "Not now"}, DefaultOption: "refuse"}, true
-	case projectEditQuestionKey:
-		return PopupChoicePolicy{Labels: map[string]string{"once": "Allow", "refuse": "Not now"}, DefaultOption: "refuse"}, true
+	case BoxFolderChangeKey:
+		// Ruling 31(a) of 2026-11-24: Allow and Don't allow.
+		return PopupChoicePolicy{Labels: map[string]string{"allow": "Allow", "refuse": "Don't allow"}, DefaultOption: "refuse"}, true
 	case AgentEnrollmentKey:
 		return PopupChoicePolicy{Labels: map[string]string{"keep": "Connect", "refuse": "Not now"}, DefaultOption: "refuse"}, true
 	case SelfRegisteredKey:
 		return PopupChoicePolicy{Labels: map[string]string{"keep": "Allow", "remove": "Don't allow"}}, true
 	case RightsChangeKey:
 		return PopupChoicePolicy{Labels: map[string]string{"allow": "Allow", "not_now": "Not now"}, DefaultOption: "not_now"}, true
+	case EngineInstallKey:
+		// Batch-2 ruling 4.1 of 2026-12-05: Install and Not now.
+		return PopupChoicePolicy{Labels: map[string]string{"install": "Install", "not_now": "Not now"}, DefaultOption: "not_now"}, true
+	case MessagesFullToolsKey:
+		// S5 ruling, 2026-11-22: the buttons are the ruling's words.
+		return PopupChoicePolicy{Labels: map[string]string{"allow": "Allow for this conversation", "not_now": "Not now"}, DefaultOption: "not_now"}, true
 	}
 	return PopupChoicePolicy{}, false
 }
@@ -74,6 +83,24 @@ func QuestionPresentation(key, asker string, slots map[string]string) (QuestionV
 			Heading: "Let " + slots["requester"] + " " + slots["change"] + "?",
 			Details: strings.Join(append([]string{"Program: " + slots["program"], "Action: " + slots["action"], "Resource: " + slots["resource"]}, request()...), "\n"),
 		}, true
+	case MessagesFullToolsKey:
+		if !has("sender", "receiver", "receiverchat", "senderchat", "code", "until") {
+			return QuestionView{}, false
+		}
+		// Ruling 2026-11-28 (s5-promotion, 4): the question names both
+		// chats, so the person can tell which conversation it is.
+		return QuestionView{
+			Heading: "Let " + slots["sender"] + "'s messages (chat '" + slots["senderchat"] + "') use all of " + slots["receiver"] + "'s tools in this conversation (chat '" + slots["receiverchat"] + "')?",
+			Details: strings.Join(request(), "\n"),
+		}, true
+	case EngineInstallKey:
+		if !has("engine", "publisher", "code", "until") {
+			return QuestionView{}, false
+		}
+		return QuestionView{
+			Heading: "Install the " + slots["engine"] + " engine from " + slots["publisher"] + "?",
+			Details: strings.Join(request(), "\n"),
+		}, true
 	case SystemSecurityLogKey:
 		if !has("code", "until") {
 			return QuestionView{}, false
@@ -91,21 +118,37 @@ func QuestionPresentation(key, asker string, slots map[string]string) (QuestionV
 			Heading: "Allow " + asker + " to replace " + slots["target"] + " once?",
 			Details: strings.Join(append([]string{"Replacement: " + slots["replacement"]}, request()...), "\n"),
 		}, true
+	case "rights.register":
+		if !has("rights") {
+			return QuestionView{}, false
+		}
+		return QuestionView{
+			Heading: "Allow " + asker + " to use these permissions?",
+			Details: "Permissions: " + slots["rights"],
+		}, true
 	case "download.reach":
 		if !has("host") {
 			return QuestionView{}, false
 		}
 		return QuestionView{Heading: "Allow " + asker + " to download from " + slots["host"] + "?"}, true
-	case projectEditQuestionKey:
-		if !has("folder", "code", "until") {
+	case BoxFolderChangeKey:
+		// The box is named by the display the runtime pinned (ASK-B1), never
+		// by the asker, which is OA's own launcher.
+		box, pinned := BoxDisplayOf(slots)
+		if !pinned || !has("folder") || slots["box"] != box.Subject {
 			return QuestionView{}, false
 		}
 		folder := slots["folder"]
+		details := []string{"Folder: " + folder}
+		if box.Workspace != "" {
+			details = append(details, "Workspace: "+box.Workspace)
+		}
 		return QuestionView{
-			Heading: "Allow " + asker + " to change files in " + folderName(folder) + "?",
-			Body:    "Until this session ends.",
-			Details: strings.Join(append([]string{"Folder: " + folder,
-				"It can read, run, create, edit and delete files in this folder, including its subfolders."}, request()...), "\n"),
+			// Ruling 31(a) of 2026-11-24: one question naming the app and
+			// the folder as the person's home names it.
+			Heading: "Allow " + box.App + " to change files in " + homeRelative(folder) + "?",
+			Body:    box.Working(),
+			Details: strings.Join(append(details, box.FolderScope()), "\n"),
 		}, true
 	case ApplicationCommandOnceKey:
 		if !has("operation", "command", "code", "until") {

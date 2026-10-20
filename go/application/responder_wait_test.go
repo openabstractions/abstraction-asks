@@ -77,7 +77,7 @@ func TestResponderWaitOnlyListsEnrolledAnswerableLiveOccurrences(t *testing.T) {
 	read(wire.OutcomePage, eligible)
 	enrolled.Store(false)
 	read(wire.OutcomeForbidden)
-	old, err := client.NewResponder(endpoint).ListAnswerableContext(t.Context(), "", 64)
+	old, err := client.NewResponderWithTransport(listen.FrameClient{Endpoint: endpoint}).ListAnswerableContext(t.Context(), "", 64)
 	if err != nil || old.Outcome != legacy.OperatorPageOutcomePage || len(old.Records) != 1 || old.Records[0].ID != eligible {
 		t.Fatalf("old responder = %+v, %v", old, err)
 	}

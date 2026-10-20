@@ -10,6 +10,7 @@ import (
 	"fmt"
 	wire "github.com/openabstractions/abstraction-asks/go/abstraction/asks/api"
 	"github.com/openabstractions/abstraction-asks/go/catalogue"
+	"github.com/openabstractions/abstraction-asks/go/typedpermission"
 	cas "github.com/openabstractions/abstraction-cas/go"
 	identity "github.com/openabstractions/abstraction-identity"
 	"github.com/openabstractions/abstraction-identity/listen"
@@ -17,7 +18,6 @@ import (
 	"maps"
 	"os"
 	"os/user"
-	"path/filepath"
 	"slices"
 	"strings"
 	"time"
@@ -257,6 +257,18 @@ func (b *Book) validatePermissionAccounts(f book) error {
 }
 
 func (b *Book) readApplication() (book, error) {
+	f, e := b.readApplicationRaw()
+	if e == nil {
+		// Expired questions are not retained (ASK-A7); the next edit writes that.
+		f.expire(b.clock(), b.lifetimeOf)
+		f.collectChoices(f.ChoiceTimeMs)
+		f.collectNotifications(f.ChoiceTimeMs)
+	}
+	return f, e
+}
+
+// readApplicationRaw reads the stored Book as written, before expiry.
+func (b *Book) readApplicationRaw() (book, error) {
 	if e := b.applicationFile(); e != nil {
 		return book{}, e
 	}
@@ -269,10 +281,6 @@ func (b *Book) readApplication() (book, error) {
 		if e = b.validatePermissionAccounts(f); e != nil {
 			return book{}, e
 		}
-		// Expired questions are not retained (ASK-A7); the next edit writes that.
-		f.expire(b.clock(), b.lifetimeOf)
-		f.collectChoices(f.ChoiceTimeMs)
-		f.collectNotifications(f.ChoiceTimeMs)
 	}
 	return f, e
 }
@@ -281,18 +289,26 @@ func (b *Book) readApplication() (book, error) {
 // removed (ASK-A7). Callers hold b.mu; waiters on an expired question are
 // released.
 func (b *Book) changeApplication(edit func(*book) error) error {
+	return b.changeApplicationAttempt(nil, edit)
+}
+
+func (b *Book) changeApplicationAttempt(guard *permissionEditGuard, edit func(*book) error) error {
 	if e := b.applicationFile(); e != nil {
 		return e
 	}
 	var expired []string
 	var changes questionChanges
-	e := cas.ChangeLimit(b.path, MaxApplicationFileBytes, func(data []byte) ([]byte, error) {
+	var occurrences []OccurrenceChange
+	var after map[occurrenceKey]occurrence
+	propose := func(data []byte) ([]byte, error) {
 		changes = questionChanges{}
+		occurrences, after = nil, nil
 		f, e := decodeApplication(data)
 		if e != nil {
 			return nil, e
 		}
 		ids, pending := pendingQuestions(&f)
+		before := occurrenceStates(&f)
 		if e = b.validatePermissionAccounts(f); e != nil {
 			return nil, e
 		}
@@ -349,9 +365,11 @@ func (b *Book) changeApplication(edit func(*book) error) error {
 		// A replay may inspect a legacy Book without changing it. Commit the
 		// new representation only with an operation or expiry-maintenance edit.
 		if legacy && bytes.Equal(beforeMaintenance, afterMaintenance) && bytes.Equal(beforeEdit, afterEdit) {
-			return data, nil
+			return guard.proposal(data)
 		}
 		changes = diffQuestions(&f, ids, pending, expired)
+		after = occurrenceStates(&f)
+		occurrences = diffOccurrences(before, after, &f, expired)
 		f.Profile = ApplicationProfile
 		if e := validateChoicePartition(f); e != nil {
 			return nil, e
@@ -359,12 +377,29 @@ func (b *Book) changeApplication(edit func(*book) error) error {
 		if e := validateNotificationPartition(f); e != nil {
 			return nil, e
 		}
-		return json.Marshal(&f)
-	})
+		next, e := json.Marshal(&f)
+		if e != nil {
+			return nil, e
+		}
+		return guard.proposal(next)
+	}
+	var e error
+	if guard == nil {
+		e = cas.ChangeLimit(b.path, MaxApplicationFileBytes, propose)
+	} else {
+		ctx := cas.WithCommitCheck(guard.ctx, guard.check)
+		e = cas.ChangeLimitContext(ctx, b.path, MaxApplicationFileBytes, propose)
+		if e != nil {
+			// A refused or superseded proposal cannot settle its expiry
+			// maintenance or publish any of its changes.
+			return e
+		}
+	}
 	for _, id := range expired {
 		b.settle(id)
 	}
 	if e == nil {
+		b.recordChanges(occurrences, after)
 		b.emit(changes)
 	}
 	return e
@@ -401,7 +436,7 @@ func (b *Book) AskApplication(scope, display, requestKey, key string, slots map[
 // code signer the admitting service verified at admission (ASK-A6), with a new
 // question. A replay or a shared question keeps the evidence it was admitted with.
 func (b *Book) AskApplicationFrom(scope, display, requestKey, key string, slots map[string]string, via listen.Seen, publisher Publisher) (Record, string, error) {
-	return b.askApplicationFrom(nil, scope, display, "", requestKey, key, slots, via, publisher, nil)
+	return b.askApplicationFrom(nil, scope, display, "", requestKey, key, slots, via, publisher, nil, nil)
 }
 
 // AskApplicationAs is AskApplicationFrom for the bound program the receiver
@@ -412,23 +447,51 @@ func (b *Book) AskApplicationAs(scope, program, requestKey, key string, slots ma
 	if !validAskerProgram(program) {
 		return Record{}, "invalid", nil
 	}
-	return b.askApplicationFrom(nil, scope, AskerDisplay(program), program, requestKey, key, slots, via, publisher, nil)
+	return b.askApplicationFrom(nil, scope, AskerDisplay(program), program, requestKey, key, slots, via, publisher, nil, nil)
 }
 
 // AskerDisplay is the display name of a bound asker program: its file name.
 // It is the one derivation of Record.Asker from Record.AskerProgram (ASK-A2).
 // A display name confers no authority and identifies no program.
-func AskerDisplay(program string) string { return filepath.Base(program) }
+func AskerDisplay(program string) string { return typedpermission.AskerDisplay(program) }
 
 // validAskerProgram reports whether program is a bound program an application
 // record may keep as its asker (ASK-A1): a clean absolute executable path.
 func validAskerProgram(program string) bool {
-	return validAnswerer(program) && !strings.HasPrefix(program, identity.PackagedProgramPrefix)
+	return validAsker(program) && !strings.HasPrefix(program, identity.PackagedProgramPrefix)
 }
 
 // AskPermissionFrom is trusted runtime integration. No application service
 // request carries permission data; the runtime derives it from its own refusal.
 func (b *Book) AskPermissionFrom(scope, display, requestKey string, permission PermissionRequest, via listen.Seen, publisher Publisher) (Record, string, error) {
+	return b.askPermissionFrom(scope, display, requestKey, permission, via, publisher, nil)
+}
+
+// AskPermissionFromBox is AskPermissionFrom for a refusal of a boxed caller:
+// the permission's target is box:<app>, every box of the app box names, and
+// the record shows box.Name() as its asker and pins box in its retained
+// slots (ASK-B1). The display is the runtime's own, resolved from the box's
+// record; nothing the box sent names it.
+func (b *Book) AskPermissionFromBox(scope, requestKey string, permission PermissionRequest, via listen.Seen, publisher Publisher, box BoxDisplay) (Record, string, error) {
+	return b.askPermissionFromBox(scope, requestKey, permission, via, publisher, box, nil)
+}
+
+func (b *Book) askPermissionFromBox(scope, requestKey string, permission PermissionRequest, via listen.Seen, publisher Publisher, box BoxDisplay, guard *permissionEditGuard) (Record, string, error) {
+	if !ValidPermissionRequest(permission) || !identity.ValidOneBoxSubject(box.Subject) {
+		return Record{}, "invalid", nil
+	}
+	pin := box.Slots()
+	if d, ok := BoxDisplayOf(pin); !ok || d.AppSubject() != permission.Targets[0].Program {
+		return Record{}, "invalid", nil
+	}
+	return b.askPermissionWithGuard(scope, box.Name(), requestKey, permission, via, publisher, pin, guard)
+}
+
+func (b *Book) askPermissionFrom(scope, display, requestKey string, permission PermissionRequest, via listen.Seen, publisher Publisher, pin map[string]string) (Record, string, error) {
+	return b.askPermissionWithGuard(scope, display, requestKey, permission, via, publisher, pin, nil)
+}
+
+func (b *Book) askPermissionWithGuard(scope, display, requestKey string, permission PermissionRequest, via listen.Seen, publisher Publisher, pin map[string]string, guard *permissionEditGuard) (Record, string, error) {
 	if !ValidPermissionRequest(permission) || permission.Targets[0].Account != b.owner {
 		return Record{}, "invalid", nil
 	}
@@ -443,11 +506,19 @@ func (b *Book) AskPermissionFrom(scope, display, requestKey string, permission P
 		companion.Resource = "host:" + provider
 		permission.Targets = append(permission.Targets, companion)
 	}
-	return b.askApplicationFrom(nil, scope, display, "", requestKey, FirstUseKey, nil, via, publisher, &permission)
+	return b.askApplicationWithGuard(nil, scope, display, "", requestKey, FirstUseKey, nil, via, publisher, &permission, pin, guard)
 }
 
-func (b *Book) askApplicationFrom(native *nativeApplicationOwner, scope, display, program, requestKey, key string, slots map[string]string, via listen.Seen, publisher Publisher, permission *PermissionRequest) (Record, string, error) {
-	if key == TypedPermissionKey {
+// askApplicationFrom admits one question. pin holds the slots the runtime
+// pins on a question about a box (ASK-B1): they join the retained content
+// and stay out of the fingerprint. A replay returns the display its first
+// admission pinned.
+func (b *Book) askApplicationFrom(native *nativeApplicationOwner, scope, display, program, requestKey, key string, slots map[string]string, via listen.Seen, publisher Publisher, permission *PermissionRequest, pin map[string]string) (Record, string, error) {
+	return b.askApplicationWithGuard(native, scope, display, program, requestKey, key, slots, via, publisher, permission, pin, nil)
+}
+
+func (b *Book) askApplicationWithGuard(native *nativeApplicationOwner, scope, display, program, requestKey, key string, slots map[string]string, via listen.Seen, publisher Publisher, permission *PermissionRequest, pin map[string]string, guard *permissionEditGuard) (Record, string, error) {
+	if key == TypedPermissionKey || catalogue.Retired(key) {
 		return Record{}, "invalid", nil
 	}
 	if !b.application {
@@ -499,7 +570,8 @@ func (b *Book) askApplicationFrom(native *nativeApplicationOwner, scope, display
 	defer b.mu.Unlock()
 	var out Record
 	outcome := ""
-	e = b.changeApplication(func(f *book) error {
+	e = b.changeApplicationWithGuard(guard, func(f *book) error {
+		out, outcome = Record{}, ""
 		selected, nativeErr := f.nativeScope(native, scope, "application", requestKey)
 		if nativeErr != nil {
 			return nativeErr
@@ -550,9 +622,21 @@ func (b *Book) askApplicationFrom(native *nativeApplicationOwner, scope, display
 			if key == ProgramReviewKey {
 				out.Options = ProgramReviewOptions(slots)
 			}
-			out.Content = cloneCatalogueContent(&wire.CatalogueContent{Slots: slots, Permission: recordedPermission})
+			retained := maps.Clone(slots)
+			if retained == nil {
+				retained = map[string]string{}
+			}
+			maps.Copy(retained, pin)
+			out.Content = cloneCatalogueContent(&wire.CatalogueContent{Slots: retained, Permission: recordedPermission})
 			if f.nativeApplicationShareFull(native, scope, &out, true) {
 				return ErrApplicationCapacity // one program's share (ASK-P5)
+			}
+			if o, ok := q.refusal(); ok && f.retiredRefusal(key, slots, out.About) {
+				// The person's refusal kept under the retired question this
+				// one replaced answers it (ruling 44.18). It never gives
+				// anything, and the answer history shows it.
+				out.Option, out.Answered, out.AnsweredBy = o.Name, b.clock().UTC(), AnsweredByOperator
+				f.recordAnswer(questionAnswerEntry(out), b.clock().UnixMilli(), out.Content)
 			}
 			copy := out
 			f.Asks = append(f.Asks, &copy)
@@ -563,6 +647,9 @@ func (b *Book) askApplicationFrom(native *nativeApplicationOwner, scope, display
 		outcome = recordOutcome(out)
 		return nil
 	})
+	if guard != nil && e != nil {
+		return Record{}, "", e
+	}
 	return out, outcome, e
 }
 
@@ -583,6 +670,24 @@ func (b *Book) ApplicationRecord(id string) (Record, bool, error) {
 	}
 	return Record{}, false, nil
 }
+
+// retiredRefusal reports whether f keeps the person's refusal, under a
+// retired question replaced by key, about the same folder for the box slots
+// name. Only a kept answer that gives nothing, given by the operator and no
+// answering program, applies (ruling 44.18): the question that replaced it
+// is the person's alone.
+func (f *book) retiredRefusal(key string, slots map[string]string, about string) bool {
+	if about == "" {
+		return false
+	}
+	for _, r := range f.Asks {
+		if r.Kept && !r.Yes && !r.Pending() && r.AnsweredBy == AnsweredByOperator && r.Answerer == "" && r.About == about && catalogue.RetiredRefusal(r.Key, key, slots["box"]) {
+			return true
+		}
+	}
+	return false
+}
+
 func recordOutcome(r Record) string {
 	if r.Pending() {
 		return "pending"
@@ -604,6 +709,10 @@ func (b *Book) ReleaseAnsweredApplication(scope, key, option string) (bool, erro
 // ReleaseAnsweredApplicationID also checks the observed occurrence under the
 // Book edit lock. A replacement answer under the same key cannot be released.
 func (b *Book) nativeReleaseAnsweredApplicationID(native *nativeApplicationOwner, scope, key, expectedID, option string) (bool, error) {
+	return b.releaseAnsweredApplicationID(native, scope, key, expectedID, option, nil)
+}
+
+func (b *Book) releaseAnsweredApplicationID(native *nativeApplicationOwner, scope, key, expectedID, option string, guard *permissionEditGuard) (bool, error) {
 	if !b.application {
 		return false, fmt.Errorf("asks: application Book required")
 	}
@@ -614,7 +723,8 @@ func (b *Book) nativeReleaseAnsweredApplicationID(native *nativeApplicationOwner
 	defer b.mu.Unlock()
 	released := false
 	unchanged := errors.New("asks: release without edit")
-	err := b.changeApplication(func(f *book) error {
+	err := b.changeApplicationWithGuard(guard, func(f *book) error {
+		released = false
 		selected, nativeErr := f.nativeScope(native, scope, "application", key)
 		if nativeErr != nil {
 			return nativeErr
@@ -639,6 +749,9 @@ func (b *Book) nativeReleaseAnsweredApplicationID(native *nativeApplicationOwner
 	})
 	if errors.Is(err, unchanged) {
 		return false, nil
+	}
+	if guard != nil && err != nil {
+		return false, err
 	}
 	return released, err
 }

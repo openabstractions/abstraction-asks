@@ -65,14 +65,14 @@ func TestRefusedAnswersAndTheRequestAskForTheEnrollment(t *testing.T) {
 		}
 	})
 	ctx := context.Background()
-	responder := client.NewResponder(endpoint)
+	responder := client.NewResponderWithTransport(listen.FrameClient{Endpoint: endpoint})
 	if d, err := responder.RequestAnsweringContext(ctx); err != nil || d.Outcome != rwire.DecisionOutcomeNotGranted || requests.Load() != 1 {
 		t.Fatal(d, err, requests.Load())
 	}
 	if d, err := responder.AnswerContext(ctx, q.ID, "allow"); err != nil || d.Outcome.String() != "forbidden" || requests.Load() != 2 {
 		t.Fatal("a refused Answer did not ask for the enrollment", d, err, requests.Load())
 	}
-	shared, err := client.NewChoice(endpoint).ShareContext(ctx, outputChoice("enrol"), []string{"keep"})
+	shared, err := client.NewChoiceWithTransport(listen.FrameClient{Endpoint: endpoint}).ShareContext(ctx, outputChoice("enrol"), []string{"keep"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -88,7 +88,7 @@ func TestRefusedAnswersAndTheRequestAskForTheEnrollment(t *testing.T) {
 func TestRequestAnsweringWithoutAHostRequestIsForbidden(t *testing.T) {
 	b, _ := book(t)
 	endpoint := sharedHost(t, b, nil)
-	if d, err := client.NewResponder(endpoint).RequestAnsweringContext(context.Background()); err != nil || d.Outcome != rwire.DecisionOutcomeForbidden {
+	if d, err := client.NewResponderWithTransport(listen.FrameClient{Endpoint: endpoint}).RequestAnsweringContext(context.Background()); err != nil || d.Outcome != rwire.DecisionOutcomeForbidden {
 		t.Fatal(d, err)
 	}
 }

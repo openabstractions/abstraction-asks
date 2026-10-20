@@ -40,6 +40,12 @@ struct WaitingPage {
  4: required bool complete
 }(document="true",unknown_fields="refuse")
 
+struct WaitingChange {
+ 1: required Outcome outcome
+ 2: required string next(length="0..256")
+}(unknown_fields="refuse",doc="page carries next, bound to the caller, host epoch and Book revision. next digests every Asks list the caller may read; it names no question. gap means the cursor belongs to another caller or epoch: read again with an empty cursor. Refusals carry an empty next.")
+
 service ResponderWait {
  WaitingPage ListWaiting(1:string cursor(length="0..256"),2:i64 limit(range="1..64"))(readonly="true",remote="local")
+ WaitingChange Observe(1:string cursor(length="..256"),2:i64 wait_ms(range="0..30000"))(readonly="true",remote="local",observe="cursor",doc="Wait at most wait_ms for the caller's authorized ListWaiting, ListAnswerable or ListChoices view to change. An empty cursor answers at once. The answer is next only and callers read the corresponding lists for IDs. The same enrolled responder that ListWaiting admits is admitted, each list keeps its own read rights, and rights are rechecked when they change. Sent parked (IPC-A5) it has no wait end. An earlier responder-wait@1 answers unknown_method.")
 }(wire_name="abstraction.asks/responder-wait@1",doc="Private opt-in read of exact live question waits for an enrolled responder. Uses the answerable responder page and grants no authority.")

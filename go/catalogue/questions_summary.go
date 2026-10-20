@@ -19,12 +19,14 @@ var questionSummaries = map[string]questionSummary{
 	PairingKey:                {"Asked to pair computers", "Asked a question"},
 	"content.replace":         {"Asked to replace stored content once", "Asked a question"},
 	"rights.register":         {"Asked for permissions", "Asked a question"},
-	projectEditQuestionKey:    {"Asked to edit files in {folder.leaf}", "Asked to edit files in a folder"},
+	BoxFolderChangeKey:        {"Asked to change files in {folder.leaf}", "Asked to change files in a folder"},
 	"download.reach":          {"Asked to fetch from {host}", "Asked to fetch from the internet"},
 	FirstUseKey:               {"Asked a question", "Asked a question"},
 	SelfRegisteredKey:         {"Added to OpenAbstractions", "Asked a question"},
 	SystemSecurityLogKey:      {"Asked to read the Windows Security log", "Asked a question"},
 	RightsChangeKey:           {"Asked to change permissions", "Asked a question"},
+	MessagesFullToolsKey:      {"Asked for full tool use in one conversation", "Asked a question"},
+	EngineInstallKey:          {"Asked to install an engine", "Asked a question"},
 	TypedPermissionKey:        {"Asked for permissions", "Asked a question"},
 }
 
@@ -34,6 +36,9 @@ var questionSummaries = map[string]questionSummary{
 // full prompt and the trusted richer permission/registration projections.
 func (q Question) Summary(about string) string {
 	spec, ok := questionSummaries[q.Key]
+	if !ok {
+		spec, ok = replacedSummary(q.Key)
+	}
 	if !ok {
 		return "Asked a question"
 	}

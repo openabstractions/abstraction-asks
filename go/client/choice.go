@@ -16,19 +16,8 @@ import (
 // Construct deadlines once in application state. No method refreshes a ref or retries.
 type ChoiceClient struct{ transport listen.FrameClient }
 
-func NewChoice(endpoint string) *ChoiceClient {
-	return NewChoiceWithTransport(listen.FrameClient{Endpoint: endpoint})
-}
 func NewChoiceWithTransport(transport listen.FrameClient) *ChoiceClient {
 	return &ChoiceClient{transport: transport.WithDefaults(5*time.Second, 1<<20)}
-}
-func (c *ChoiceClient) WithTimeout(timeout time.Duration) (*ChoiceClient, error) {
-	if timeout <= 0 || timeout > 35*time.Second {
-		return nil, errors.New("asks: waiting budget must be positive and at most 35s")
-	}
-	copy := *c
-	copy.transport.Timeout = timeout
-	return &copy, nil
 }
 func (c *ChoiceClient) AskContext(ctx context.Context, q ChoiceRequest) (ChoiceObservation, error) {
 	if err := ctx.Err(); err != nil {

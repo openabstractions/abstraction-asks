@@ -19,6 +19,8 @@ The receiver owns question text, choices, admission scope and persistence.
 Operator answering is a separate native integration. An answer supplies a human
 choice; resource authorization remains the receiving service's responsibility.
 
-For resolution use optional `abstraction_facade_asks`, target
-`abstraction::facade_asks`, header `abstraction/facade/asks.hpp`.
+For resolution use `abstraction::facade_client` (or the optional
+`abstraction_facade_asks` package, target `abstraction::facade_asks`) and header
+`abstraction/facade/client.hpp`, whose generated `resolve_asks_application`
+returns this `Client`.
 These are source packages with no claim of a published release version.

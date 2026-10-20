@@ -4,13 +4,146 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/openabstractions/abstraction-identity/listen"
 )
+
+func TestGuardedPermissionRejectsSupersededAdmissionAndRelease(t *testing.T) {
+	b, err := LoadApplicationBook(filepath.Join(t.TempDir(), "asks.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	permission, err := NewPermissionRequest(PermissionTarget{
+		Account: b.owner, Program: filepath.Join(t.TempDir(), "fixture.exe"), Action: "abstraction.inference/complete", Resource: "host:fixture",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var current atomic.Uint64
+	capture := func() *guardedPermissionEdits {
+		generation := current.Load()
+		return b.WithPermissionGuard(t.Context(), func() bool { return current.Load() == generation })
+	}
+	read := func() []byte {
+		t.Helper()
+		raw, err := os.ReadFile(b.path)
+		if errors.Is(err, os.ErrNotExist) {
+			return nil
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		return raw
+	}
+	requireStale := func(err error) {
+		t.Helper()
+		var stale interface{ StalePermissionCapture() }
+		if !errors.As(err, &stale) {
+			t.Fatalf("expected a stale caller capture, got %v", err)
+		}
+	}
+	before := read()
+	old := capture()
+	current.Add(1)
+	if record, outcome, err := old.AskPermissionFrom("runtime", "runtime", "fixture", permission, listen.Seen{}, Publisher{}); record.ID != "" || outcome != "" {
+		t.Fatalf("superseded admission published %+v %q %v", record, outcome, err)
+	} else {
+		requireStale(err)
+	}
+	if !bytes.Equal(read(), before) {
+		t.Fatal("superseded admission wrote the Book")
+	}
+	record, outcome, err := capture().AskPermissionFrom("runtime", "runtime", "fixture", permission, listen.Seen{}, Publisher{})
+	if err != nil || outcome != "pending" || record.ID == "" {
+		t.Fatalf("current admission: %+v %q %v", record, outcome, err)
+	}
+	if _, outcome, err := b.AnswerApplication(record.ID, "allow"); err != nil || outcome != "answered" {
+		t.Fatalf("answer: %q %v", outcome, err)
+	}
+	before = read()
+	old = capture()
+	current.Add(1)
+	if released, err := old.ReleaseAnsweredApplicationID("runtime", "fixture", record.ID, "allow"); released {
+		t.Fatalf("superseded capture released an answered question: %v", err)
+	} else {
+		requireStale(err)
+	}
+	if !bytes.Equal(read(), before) {
+		t.Fatal("superseded release changed the Book")
+	}
+	if released, err := capture().ReleaseAnsweredApplicationID("runtime", "fixture", record.ID, "allow"); err != nil || !released {
+		t.Fatalf("current release: %t %v", released, err)
+	}
+}
+
+func TestGuardedPermissionRechecksAtReplacement(t *testing.T) {
+	for _, release := range []bool{false, true} {
+		name := "admit"
+		if release {
+			name = "release"
+		}
+		t.Run(name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "asks.json")
+			b, err := LoadApplicationBook(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			permission, err := NewPermissionRequest(PermissionTarget{
+				Account: b.owner, Program: filepath.Join(t.TempDir(), "fixture.exe"), Action: "abstraction.inference/complete", Resource: "host:fixture",
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			var answered string
+			if release {
+				record, outcome, err := b.AskPermissionFrom("runtime", "runtime", "fixture", permission, listen.Seen{}, Publisher{})
+				if err != nil || outcome != "pending" {
+					t.Fatalf("seed question: %+v %q %v", record, outcome, err)
+				}
+				if _, outcome, err := b.AnswerApplication(record.ID, "allow"); err != nil || outcome != "answered" {
+					t.Fatalf("seed answer: %q %v", outcome, err)
+				}
+				answered = record.ID
+			}
+			before, readErr := os.ReadFile(path)
+			if readErr != nil && !errors.Is(readErr, os.ErrNotExist) {
+				t.Fatal(readErr)
+			}
+			checks := 0
+			edit := b.WithPermissionGuard(t.Context(), func() bool {
+				checks++
+				return checks == 1
+			})
+			if release {
+				released, releaseErr := edit.ReleaseAnsweredApplicationID("runtime", "fixture", answered, "allow")
+				if released {
+					t.Fatal("late stale capture released the answer")
+				}
+				err = releaseErr
+			} else {
+				record, outcome, admitErr := edit.AskPermissionFrom("runtime", "runtime", "fixture", permission, listen.Seen{}, Publisher{})
+				if record.ID != "" || outcome != "" {
+					t.Fatalf("late stale capture admitted %+v %q", record, outcome)
+				}
+				err = admitErr
+			}
+			var stale interface{ StalePermissionCapture() }
+			if checks != 2 || !errors.As(err, &stale) {
+				t.Fatalf("guard checks=%d, error=%v", checks, err)
+			}
+			after, err := os.ReadFile(path)
+			if !bytes.Equal(before, after) || errors.Is(readErr, os.ErrNotExist) != errors.Is(err, os.ErrNotExist) || release && err != nil {
+				t.Fatalf("late stale capture changed the Book: %v", err)
+			}
+		})
+	}
+}
 
 func TestPermissionAdmissionRetainsLongTargetIndependentOfWording(t *testing.T) {
 	b, err := LoadApplicationBook(filepath.Join(t.TempDir(), "asks.json"))

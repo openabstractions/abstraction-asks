@@ -29,41 +29,41 @@ type NotifierDay = wire.NotifierDay
 type NotifierPage = wire.NotifierPage
 
 const (
-	NotificationActivationApp          = wire.NotificationActivationApp
-	NotificationActivationOpenActivity = wire.NotificationActivationOpenActivity
-	NotificationDeliveryNow            = wire.NotificationDeliveryNow
-	NotificationDeliveryOperationEnd   = wire.NotificationDeliveryOperationEnd
-	NotificationStateScheduled         = wire.NotificationStateScheduled
-	NotificationStatePosted            = wire.NotificationStatePosted
-	NotificationStateActed             = wire.NotificationStateActed
-	NotificationStateDismissed         = wire.NotificationStateDismissed
-	NotificationStateWithdrawn         = wire.NotificationStateWithdrawn
-	NotificationStateExpired           = wire.NotificationStateExpired
-	NotificationOutcomeScheduled       = wire.NotificationOutcomeScheduled
-	NotificationOutcomePosted          = wire.NotificationOutcomePosted
-	NotificationOutcomeActed           = wire.NotificationOutcomeActed
-	NotificationOutcomeDismissed       = wire.NotificationOutcomeDismissed
-	NotificationOutcomeWithdrawn       = wire.NotificationOutcomeWithdrawn
-	NotificationOutcomeExpired         = wire.NotificationOutcomeExpired
-	NotificationOutcomeGone            = wire.NotificationOutcomeGone
-	NotificationOutcomeUnknown         = wire.NotificationOutcomeUnknown
-	NotificationOutcomeConflict        = wire.NotificationOutcomeConflict
-	NotificationOutcomeInvalid         = wire.NotificationOutcomeInvalid
-	NotificationOutcomeSuppressed      = wire.NotificationOutcomeSuppressed
-	NotificationOutcomeExhausted       = wire.NotificationOutcomeExhausted
-	NotificationOutcomeForbidden       = wire.NotificationOutcomeForbidden
-	NotificationOutcomeUnavailable     = wire.NotificationOutcomeUnavailable
-	NotificationDecisionActed          = wire.NotificationDecisionOutcomeActed
-	NotificationDecisionDismissed      = wire.NotificationDecisionOutcomeDismissed
-	NotificationDecisionWithdrawn      = wire.NotificationDecisionOutcomeWithdrawn
-	NotificationDecisionExpired        = wire.NotificationDecisionOutcomeExpired
-	NotificationDecisionGone           = wire.NotificationDecisionOutcomeGone
-	NotificationDecisionUnknown        = wire.NotificationDecisionOutcomeUnknown
-	NotificationDecisionConflict       = wire.NotificationDecisionOutcomeConflict
-	NotificationDecisionStale          = wire.NotificationDecisionOutcomeStale
-	NotificationDecisionInvalid        = wire.NotificationDecisionOutcomeInvalid
-	NotificationDecisionForbidden      = wire.NotificationDecisionOutcomeForbidden
-	NotificationDecisionUnavailable    = wire.NotificationDecisionOutcomeUnavailable
+	NotificationActivationApp              = wire.NotificationActivationApp
+	NotificationActivationOpenActivity     = wire.NotificationActivationOpenActivity
+	NotificationDeliveryNow                = wire.NotificationDeliveryNow
+	NotificationDeliveryOperationEnd       = wire.NotificationDeliveryOperationEnd
+	NotificationStateScheduled             = wire.NotificationStateScheduled
+	NotificationStatePosted                = wire.NotificationStatePosted
+	NotificationStateActed                 = wire.NotificationStateActed
+	NotificationStateDismissed             = wire.NotificationStateDismissed
+	NotificationStateWithdrawn             = wire.NotificationStateWithdrawn
+	NotificationStateExpired               = wire.NotificationStateExpired
+	NotificationOutcomeScheduled           = wire.NotificationOutcomeScheduled
+	NotificationOutcomePosted              = wire.NotificationOutcomePosted
+	NotificationOutcomeActed               = wire.NotificationOutcomeActed
+	NotificationOutcomeDismissed           = wire.NotificationOutcomeDismissed
+	NotificationOutcomeWithdrawn           = wire.NotificationOutcomeWithdrawn
+	NotificationOutcomeExpired             = wire.NotificationOutcomeExpired
+	NotificationOutcomeGone                = wire.NotificationOutcomeGone
+	NotificationOutcomeUnknown             = wire.NotificationOutcomeUnknown
+	NotificationOutcomeConflict            = wire.NotificationOutcomeConflict
+	NotificationOutcomeInvalid             = wire.NotificationOutcomeInvalid
+	NotificationOutcomeSuppressed          = wire.NotificationOutcomeSuppressed
+	NotificationOutcomeExhausted           = wire.NotificationOutcomeExhausted
+	NotificationOutcomeForbidden           = wire.NotificationOutcomeForbidden
+	NotificationOutcomeUnavailable         = wire.NotificationOutcomeUnavailable
+	NotificationDecisionOutcomeActed       = wire.NotificationDecisionOutcomeActed
+	NotificationDecisionOutcomeDismissed   = wire.NotificationDecisionOutcomeDismissed
+	NotificationDecisionOutcomeWithdrawn   = wire.NotificationDecisionOutcomeWithdrawn
+	NotificationDecisionOutcomeExpired     = wire.NotificationDecisionOutcomeExpired
+	NotificationDecisionOutcomeGone        = wire.NotificationDecisionOutcomeGone
+	NotificationDecisionOutcomeUnknown     = wire.NotificationDecisionOutcomeUnknown
+	NotificationDecisionOutcomeConflict    = wire.NotificationDecisionOutcomeConflict
+	NotificationDecisionOutcomeStale       = wire.NotificationDecisionOutcomeStale
+	NotificationDecisionOutcomeInvalid     = wire.NotificationDecisionOutcomeInvalid
+	NotificationDecisionOutcomeForbidden   = wire.NotificationDecisionOutcomeForbidden
+	NotificationDecisionOutcomeUnavailable = wire.NotificationDecisionOutcomeUnavailable
 )
 
 func NotificationActivationValues() []NotificationActivation {
@@ -81,22 +81,8 @@ func NotificationDecisionOutcomeValues() []NotificationDecisionOutcome {
 // across retries and restarts; no method refreshes a reference or retries.
 type NotificationClient struct{ transport listen.FrameClient }
 
-func NewNotification(endpoint string) *NotificationClient {
-	return NewNotificationWithTransport(listen.FrameClient{Endpoint: endpoint})
-}
 func NewNotificationWithTransport(transport listen.FrameClient) *NotificationClient {
 	return &NotificationClient{transport: transport.WithDefaults(5*time.Second, 1<<20)}
-}
-
-// WithTimeout returns a copy with a total call budget of at most 35 seconds,
-// for an Observe that waits.
-func (c *NotificationClient) WithTimeout(timeout time.Duration) (*NotificationClient, error) {
-	if timeout <= 0 || timeout > 35*time.Second {
-		return nil, errors.New("asks: waiting budget must be positive and at most 35s")
-	}
-	copy := *c
-	copy.transport.Timeout = timeout
-	return &copy, nil
 }
 
 func (c *NotificationClient) PostContext(ctx context.Context, q NotificationRequest) (NotificationObservation, error) {
@@ -162,9 +148,6 @@ func checkedNotification(result NotificationObservation, err error) (Notificatio
 // explicitly authorized operator (abstraction.asks/notification-operator@1).
 type NotificationOperator struct{ transport listen.FrameClient }
 
-func NewNotificationOperator(endpoint string) *NotificationOperator {
-	return NewNotificationOperatorWithTransport(listen.FrameClient{Endpoint: endpoint})
-}
 func NewNotificationOperatorWithTransport(transport listen.FrameClient) *NotificationOperator {
 	return &NotificationOperator{transport: transport.WithDefaults(5*time.Second, 1<<20)}
 }
@@ -227,7 +210,7 @@ func checkedNotificationDecision(result NotificationDecision, err error, id stri
 	if err != nil {
 		return NotificationDecision{}, err
 	}
-	carries := result.Outcome == NotificationDecisionActed || result.Outcome == NotificationDecisionDismissed || result.Outcome == NotificationDecisionWithdrawn
+	carries := result.Outcome == NotificationDecisionOutcomeActed || result.Outcome == NotificationDecisionOutcomeDismissed || result.Outcome == NotificationDecisionOutcomeWithdrawn
 	if id != "" && carries != (result.Record != nil) || result.Record != nil && (id != "" && result.Record.ID != id || !validServedNotification(*result.Record)) {
 		return NotificationDecision{}, errors.New("asks: malformed notification decision")
 	}

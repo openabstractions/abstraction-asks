@@ -80,7 +80,9 @@ func (r AnswererRule) AnswererWithDeclaredHosts(account, program string, publish
 	if account == "" || account != r.Account || program == "" {
 		return nil, ErrAnswererForbidden
 	}
-	if identity.ClassifyProgram(program, publisher.code()).RunsForeignCode {
+	// A script host, a shared command-line client among them, runs what any
+	// script hands it (identity.ScriptHostProgram).
+	if identity.ClassifyProgram(program, publisher.code()).RunsForeignCode || identity.ScriptHostProgram(program, publisher.code()) {
 		return nil, ErrAnswererForbidden
 	}
 	c := &AnswerCheck{rule: r, program: program, publisher: publisher, m: newProgramMatcher()}

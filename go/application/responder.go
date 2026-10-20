@@ -52,6 +52,19 @@ func (h *Host) EnableResponderPreparation(prepare func(context.Context) (context
 	return nil
 }
 
+// EnableResponderAdmission sets the caller check before Serve. It runs after
+// preparation, before any responder Book read or edit. Responder-wait uses its
+// own enrollment check. Hosts may leave responder admission unset.
+func (h *Host) EnableResponderAdmission(admit func(context.Context, *identity.Peer) error) error {
+	h.lifecycle.Lock()
+	defer h.lifecycle.Unlock()
+	if h.serving || h.ctx.Err() != nil || admit == nil {
+		return errors.New("asks: configure responder admission before Serve")
+	}
+	h.responderAdmission = admit
+	return nil
+}
+
 type responderReceiver struct {
 	receiver
 	ctx context.Context
@@ -81,6 +94,40 @@ func (r *responderReceiver) prepare() error {
 	return nil
 }
 
+func (r *responderReceiver) preparationRefused(err error) bool {
+	return r.host.responderAdmission == nil && errors.Is(err, ErrResponderForbidden)
+}
+
+func (r *responderReceiver) checkCaller(waiting bool) error {
+	if !waiting && r.host.responderAdmission == nil {
+		return nil
+	}
+	if err := r.ctx.Err(); err != nil {
+		return err
+	}
+	if _, _, err := r.scope(); err != nil || r.call.Recheck() != nil {
+		return ErrResponderForbidden
+	}
+	peer, err := r.call.Peer()
+	if err != nil {
+		return ErrResponderForbidden
+	}
+	if waiting {
+		enrolled, err := r.host.responderWait(r.ctx, peer)
+		if err != nil {
+			return err
+		}
+		if !enrolled {
+			return ErrResponderForbidden
+		}
+		return r.ctx.Err()
+	}
+	if err := r.host.responderAdmission(r.ctx, peer); err != nil {
+		return err
+	}
+	return r.ctx.Err()
+}
+
 func (r *responderReceiver) authorize(record asks.Record, scope, option string) (ResponderEffect, error) {
 	if err := r.ctx.Err(); err != nil {
 		return nil, err
@@ -88,7 +135,10 @@ func (r *responderReceiver) authorize(record asks.Record, scope, option string) 
 	if _, _, err := r.scope(); err != nil || r.call.Recheck() != nil {
 		return nil, ErrResponderForbidden
 	}
-	if r.host.responder == nil {
+	// Only the person answers a question about a box (ASK-B1) or one that
+	// lets a script host use the person's models (ruling 40): no responder
+	// lists, answers or is woken for it, whatever its grant.
+	if r.host.responder == nil || asks.PersonOnly(record) {
 		return nil, ErrResponderForbidden
 	}
 	peer, err := r.call.Peer()
@@ -100,6 +150,13 @@ func (r *responderReceiver) authorize(record asks.Record, scope, option string) 
 
 func responderPageRefusal(outcome wire.OperatorPageOutcome) wire.OperatorPage {
 	return wire.OperatorPage{Outcome: outcome, Records: []wire.RecordMetadata{}}
+}
+
+func responderPageFailure(err error) wire.OperatorPageOutcome {
+	if errors.Is(err, ErrResponderForbidden) {
+		return wire.OperatorPageOutcomeForbidden
+	}
+	return wire.OperatorPageOutcomeUnavailable
 }
 
 // A responder sees the immutable trusted operation list. Stored/archival Text
@@ -120,6 +177,21 @@ func responderMetadata(record asks.Record) wire.RecordMetadata {
 	return meta
 }
 
+func (r *responderReceiver) answerableOptions(entry asks.ScopedApplicationRecord) ([]string, error) {
+	if !entry.Record.Pending() || entry.Scope == "" {
+		return nil, nil
+	}
+	var options []string
+	for _, option := range entry.Record.Options {
+		if _, err := r.authorize(entry.Record, entry.Scope, option); err == nil {
+			options = append(options, option)
+		} else if !errors.Is(err, ErrResponderForbidden) {
+			return nil, err
+		}
+	}
+	return options, nil
+}
+
 func (r *responderReceiver) ListAnswerable(cursor string, limit int64) (wire.OperatorPage, error) {
 	return r.listAnswerable(cursor, limit, false)
 }
@@ -133,19 +205,36 @@ func (r *responderReceiver) listAnswerable(cursor string, limit int64, waiting b
 		return responderPageRefusal(wire.OperatorPageOutcomeInvalid), nil
 	}
 	if err := r.prepare(); err != nil {
-		if errors.Is(err, ErrResponderForbidden) {
+		if r.preparationRefused(err) {
 			return responderPageRefusal(wire.OperatorPageOutcomeForbidden), nil
 		}
 		return responderPageRefusal(wire.OperatorPageOutcomeUnavailable), nil
 	}
-	if waiting {
-		if outcome := r.waitEnrollment(); outcome != wire.OperatorPageOutcomePage {
-			return responderPageRefusal(outcome), nil
+	if err := r.checkCaller(waiting); err != nil {
+		return responderPageRefusal(responderPageFailure(err)), nil
+	}
+	finish := func(page wire.OperatorPage) (wire.OperatorPage, error) {
+		if waiting {
+			success := page.Outcome == wire.OperatorPageOutcomePage
+			if r.host.responderAdmission == nil {
+				// An existing custom host checks enrollment on the page before
+				// ListWaiting filters it.
+				if !success {
+					return page, nil
+				}
+			} else if success {
+				// ListWaiting makes the last check after reading live waiters.
+				return page, nil
+			}
 		}
+		if err := r.checkCaller(waiting); err != nil {
+			return responderPageRefusal(responderPageFailure(err)), nil
+		}
+		return page, nil
 	}
 	entries, revision, err := r.host.book.ApplicationHistoryScoped()
 	if err != nil {
-		return responderPageRefusal(wire.OperatorPageOutcomeUnavailable), nil
+		return finish(responderPageRefusal(wire.OperatorPageOutcomeUnavailable))
 	}
 	sum := sha256.Sum256([]byte(caller))
 	prefix := r.host.operatorEpoch + ":" + hex.EncodeToString(sum[:]) + ":" + revision + ":"
@@ -154,7 +243,7 @@ func (r *responderReceiver) listAnswerable(cursor string, limit int64, waiting b
 		word, ok := strings.CutPrefix(cursor, prefix)
 		n, parseErr := strconv.Atoi(word)
 		if !ok || parseErr != nil || n < 0 || n > len(entries) || strconv.Itoa(n) != word {
-			return responderPageRefusal(wire.OperatorPageOutcomeGap), nil
+			return finish(responderPageRefusal(wire.OperatorPageOutcomeGap))
 		}
 		offset = n
 	}
@@ -163,25 +252,19 @@ func (r *responderReceiver) listAnswerable(cursor string, limit int64, waiting b
 	for offset < len(entries) && int64(len(page.Records)) < limit {
 		entry := entries[offset]
 		offset++
-		if !entry.Record.Pending() || entry.Scope == "" {
+		options, err := r.answerableOptions(entry)
+		if err != nil {
+			return finish(responderPageRefusal(wire.OperatorPageOutcomeUnavailable))
+		}
+		if len(options) == 0 {
 			continue
 		}
 		meta := responderMetadata(entry.Record)
-		meta.Options = nil
-		for _, option := range entry.Record.Options {
-			if _, e := r.authorize(entry.Record, entry.Scope, option); e == nil {
-				meta.Options = append(meta.Options, option)
-			} else if !errors.Is(e, ErrResponderForbidden) {
-				return responderPageRefusal(wire.OperatorPageOutcomeUnavailable), nil
-			}
-		}
-		if len(meta.Options) == 0 {
-			continue
-		}
+		meta.Options = options
 		data, e := json.Marshal(meta)
 		cost := len(data) + 1024 + 32*len(meta.Options)
 		if e != nil || cost > (256<<10)-2048 {
-			return responderPageRefusal(wire.OperatorPageOutcomeUnavailable), nil
+			return finish(responderPageRefusal(wire.OperatorPageOutcomeUnavailable))
 		}
 		if used+cost > 256<<10 {
 			offset--
@@ -206,16 +289,11 @@ func (r *responderReceiver) listAnswerable(cursor string, limit int64, waiting b
 		}
 		for _, option := range page.Records[i].Options {
 			if _, err := r.authorize(entry.Record, entry.Scope, option); err != nil {
-				return responderPageRefusal(wire.OperatorPageOutcomeGap), nil
+				return finish(responderPageRefusal(wire.OperatorPageOutcomeGap))
 			}
 		}
 	}
-	if waiting {
-		if outcome := r.waitEnrollment(); outcome != wire.OperatorPageOutcomePage {
-			return responderPageRefusal(outcome), nil
-		}
-	}
-	return page, nil
+	return finish(page)
 }
 
 func (r *responderReceiver) Answer(id, option string) (wire.ResponderDecision, error) {
@@ -237,33 +315,48 @@ func (r *responderReceiver) Answer(id, option string) (wire.ResponderDecision, e
 		return result, nil
 	}
 	if err := r.prepare(); err != nil {
+		if r.preparationRefused(err) {
+			result.Outcome = wire.OperatorDecisionOutcomeForbidden
+		}
+		return result, nil
+	}
+	refused := func(err error) (wire.ResponderDecision, error) {
 		if errors.Is(err, ErrResponderForbidden) {
 			result.Outcome = wire.OperatorDecisionOutcomeForbidden
 		}
 		return result, nil
+	}
+	if err := r.checkCaller(false); err != nil {
+		return refused(err)
 	}
 	var effect ResponderEffect
-	wasPending := false
-	answer := r.host.book.AnswerApplicationAsResponder
-	stored, found, readErr := r.host.book.ApplicationRecord(id)
-	if readErr != nil {
-		return result, nil
+	var record asks.Record
+	var outcome string
+	wasPending, checked := false, false
+	stored, found, err := r.host.book.ApplicationRecord(id)
+	if err == nil {
+		answer := r.host.book.AnswerApplicationAsResponder
+		if found && stored.TypedPermission != nil {
+			answer = r.host.book.AnswerTypedPermissionAsResponderAuthorized
+		}
+		record, outcome, err = answer(id, option, answerer, func(record asks.Record, scope string) error {
+			checked = true
+			wasPending = record.Pending()
+			var e error
+			effect, e = r.authorize(record, scope, option)
+			return e
+		})
 	}
-	if found && stored.TypedPermission != nil {
-		answer = r.host.book.AnswerTypedPermissionAsResponderAuthorized
+	if !checked {
+		if err := r.checkCaller(false); err != nil {
+			return refused(err)
+		}
 	}
-	record, outcome, err := answer(id, option, answerer, func(record asks.Record, scope string) error {
-		wasPending = record.Pending()
-		var e error
-		effect, e = r.authorize(record, scope, option)
-		return e
-	})
 	if err != nil {
-		if errors.Is(err, ErrResponderForbidden) {
-			result.Outcome = wire.OperatorDecisionOutcomeForbidden
+		if checked && errors.Is(err, ErrResponderForbidden) {
 			r.askAnswering()
 		}
-		return result, nil
+		return refused(err)
 	}
 	parsed, ok := wire.ParseOperatorDecisionOutcome(outcome)
 	if !ok {

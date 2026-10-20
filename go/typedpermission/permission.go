@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	wire "github.com/openabstractions/abstraction-asks/go/abstraction/asks/api"
 	rightswire "github.com/openabstractions/abstraction-rights/go/abstraction/rights/api"
 	"github.com/openabstractions/abstraction-storage/go/digest"
@@ -105,11 +106,31 @@ func PermissionEffectDigest(e rightswire.PermissionEffect) (digest string) {
 	return hex.EncodeToString(sum[:])
 }
 
-func ClonePermission(p Permission) Permission {
-	raw, _ := json.Marshal(p)
-	var out Permission
-	_ = json.Unmarshal(raw, &out)
-	return out
+// ClonePermission copies p through the generated codecs of its wire
+// members, so the copy shares no slice or pointer with p. A member the codec
+// refuses is the error.
+func ClonePermission(p Permission) (Permission, error) {
+	effect, err := generatedCopy(&p.Effect, rightswire.EncodePermissionEffect, rightswire.DecodePermissionEffect)
+	if err != nil {
+		return Permission{}, err
+	}
+	display, err := generatedCopy(&p.Display, wire.EncodePermissionDisplay, wire.DecodePermissionDisplay)
+	if err != nil {
+		return Permission{}, err
+	}
+	return Permission{Effect: *effect, Digest: p.Digest, Origin: p.Origin, Purpose: p.Purpose, Display: *display}, nil
+}
+
+// generatedCopy encodes v and decodes the bytes with the generated codec. The
+// generated encoder panics on a value its own decoder refuses, and that
+// refusal is returned.
+func generatedCopy[T any](v *T, encode func(*T) []byte, decode func([]byte) (*T, error)) (out *T, err error) {
+	defer func() {
+		if r := recover(); r != nil {
+			out, err = nil, fmt.Errorf("asks: the value does not encode: %v", r)
+		}
+	}()
+	return decode(encode(v))
 }
 
 func operatorWord(s string) bool {
@@ -179,7 +200,7 @@ func CheckDetails(v wire.TypedPermissionDetails, account, id string, validators 
 	if !ValidPermission(p, validators) {
 		return wire.TypedPermissionDetails{}, errors.New("asks: invalid frozen permission effect")
 	}
-	return ClonePermissionDetails(v), nil
+	return ClonePermissionDetails(v)
 }
 func validPermissionRecord(r wire.RecordMetadata) bool {
 	return validOperatorRecord(r) && r.Key == Key && r.Text == "OA permission request" &&
@@ -195,17 +216,28 @@ func Options(once bool) []string {
 	}
 	return []string{"allow", "refuse"}
 }
-func ClonePermissionDetails(v wire.TypedPermissionDetails) wire.TypedPermissionDetails {
-	raw, _ := json.Marshal(v)
-	var out wire.TypedPermissionDetails
-	_ = json.Unmarshal(raw, &out)
-	return out
+
+// ClonePermissionDetails copies v through the generated codec.
+func ClonePermissionDetails(v wire.TypedPermissionDetails) (wire.TypedPermissionDetails, error) {
+	out, err := generatedCopy(&v, wire.EncodeTypedPermissionDetails, wire.DecodeTypedPermissionDetails)
+	if err != nil {
+		return wire.TypedPermissionDetails{}, err
+	}
+	return *out, nil
 }
 
 type Validators struct {
 	PackagedProgramPrefix string
 	RemoteProgram         func(string) bool
 	NativeProgram         func(string) bool
+	// AskerProgram, when set, also accepts a program that asks, chooses or
+	// posts a notification beside NativeProgram's: the subject of one OA box
+	// (identity ID-O1). An answerer and an actor stay NativeProgram's alone.
+	AskerProgram func(string) bool
+	// BoxTarget, when set, also accepts a first-use permission target beside
+	// NativeProgram's and RemoteProgram's: box:<app>, the rule for every box
+	// of one app (asks ASK-B1, rights RIGHTS-B1).
+	BoxTarget func(string) bool
 }
 type PermissionDetailsReader interface {
 	ReadPermissionDetailsContext(context.Context, string) (wire.TypedPermissionDetails, error)

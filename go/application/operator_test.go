@@ -49,7 +49,7 @@ func liveOperator(t *testing.T, b *asks.Book, authorize AuthorizeOperator) (*Hos
 			t.Error("operator host did not drain")
 		}
 	})
-	return h, client.New(endpoint), client.NewOperator(endpoint), endpoint
+	return h, client.NewWithTransport(listen.FrameClient{Endpoint: endpoint}), client.NewOperatorWithTransport(listen.FrameClient{Endpoint: endpoint}), endpoint
 }
 func TestOperatorAuthorizedAnswerHistoryReplayAndRestart(t *testing.T) {
 	b, path := book(t)
@@ -160,7 +160,7 @@ func TestOperatorCallerProcess(t *testing.T) {
 	if endpoint == "" {
 		return
 	}
-	op := client.NewOperator(endpoint)
+	op := client.NewOperatorWithTransport(listen.FrameClient{Endpoint: endpoint})
 	page, err := op.ListQuestionsContext(context.Background(), os.Getenv("OA_OPERATOR_CURSOR"), 1)
 	if err != nil || page.Outcome.String() != os.Getenv("OA_OPERATOR_WANT") {
 		os.Exit(3)

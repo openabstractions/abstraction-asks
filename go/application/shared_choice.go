@@ -85,14 +85,23 @@ func (r *responderReceiver) ListChoices(cursor string, limit int64) (wire.Answer
 		return answerableRefusal(wire.OperatorPageOutcomeInvalid), nil
 	}
 	if err := r.prepare(); err != nil {
-		if errors.Is(err, ErrResponderForbidden) {
+		if r.preparationRefused(err) {
 			return answerableRefusal(wire.OperatorPageOutcomeForbidden), nil
 		}
 		return answerableRefusal(wire.OperatorPageOutcomeUnavailable), nil
 	}
+	if err := r.checkCaller(false); err != nil {
+		return answerableRefusal(responderPageFailure(err)), nil
+	}
+	finish := func(page wire.AnswerableChoicePage) (wire.AnswerableChoicePage, error) {
+		if err := r.checkCaller(false); err != nil {
+			return answerableRefusal(responderPageFailure(err)), nil
+		}
+		return page, nil
+	}
 	candidates, revision, err := r.host.book.SharedChoices()
 	if err != nil {
-		return answerableRefusal(wire.OperatorPageOutcomeUnavailable), nil
+		return finish(answerableRefusal(wire.OperatorPageOutcomeUnavailable))
 	}
 	sum := sha256.Sum256([]byte(caller))
 	prefix := r.host.operatorEpoch + ":" + hex.EncodeToString(sum[:]) + ":choices:" + revision + ":"
@@ -101,7 +110,7 @@ func (r *responderReceiver) ListChoices(cursor string, limit int64) (wire.Answer
 		word, ok := strings.CutPrefix(cursor, prefix)
 		n, parseErr := strconv.Atoi(word)
 		if !ok || parseErr != nil || n < 0 || n > len(candidates) || strconv.Itoa(n) != word {
-			return answerableRefusal(wire.OperatorPageOutcomeGap), nil
+			return finish(answerableRefusal(wire.OperatorPageOutcomeGap))
 		}
 		offset = n
 	}
@@ -115,13 +124,13 @@ func (r *responderReceiver) ListChoices(cursor string, limit int64) (wire.Answer
 			if errors.Is(e, ErrResponderForbidden) {
 				continue
 			}
-			return answerableRefusal(wire.OperatorPageOutcomeUnavailable), nil
+			return finish(answerableRefusal(wire.OperatorPageOutcomeUnavailable))
 		}
 		choice := answerableChoice(c)
 		data, e := json.Marshal(choice)
 		cost := len(data) + 1024
 		if e != nil || cost > (256<<10)-2048 {
-			return answerableRefusal(wire.OperatorPageOutcomeUnavailable), nil
+			return finish(answerableRefusal(wire.OperatorPageOutcomeUnavailable))
 		}
 		if used+cost > 256<<10 {
 			offset--
@@ -139,10 +148,10 @@ func (r *responderReceiver) ListChoices(cursor string, limit int64) (wire.Answer
 	// answerable.
 	for _, c := range listed {
 		if _, err := r.authorizeChoice(c); err != nil {
-			return answerableRefusal(wire.OperatorPageOutcomeGap), nil
+			return finish(answerableRefusal(wire.OperatorPageOutcomeGap))
 		}
 	}
-	return page, nil
+	return finish(page)
 }
 
 // AnswerChoice records a shared option for a pending shared choice under the
@@ -164,20 +173,38 @@ func (r *responderReceiver) AnswerChoice(id, option string) (wire.ChoiceDecision
 		return refused(wire.ChoiceDecisionOutcomeForbidden)
 	}
 	if err := r.prepare(); err != nil {
+		if r.preparationRefused(err) {
+			return refused(wire.ChoiceDecisionOutcomeForbidden)
+		}
+		return refused(wire.ChoiceDecisionOutcomeUnavailable)
+	}
+	callerRefusal := func(err error) (wire.ChoiceDecision, error) {
 		if errors.Is(err, ErrResponderForbidden) {
 			return refused(wire.ChoiceDecisionOutcomeForbidden)
 		}
 		return refused(wire.ChoiceDecisionOutcomeUnavailable)
 	}
+	if err := r.checkCaller(false); err != nil {
+		return callerRefusal(err)
+	}
 	var effect ChoiceResponderEffect
+	checked := false
 	result, recorded, err := r.host.book.AnswerSharedChoice(id, option, answerer, func(c asks.ChoiceCandidate) error {
+		checked = true
 		var e error
 		effect, e = r.authorizeChoice(c)
 		return e
 	})
+	if !checked {
+		if err := r.checkCaller(false); err != nil {
+			return callerRefusal(err)
+		}
+	}
 	switch {
 	case errors.Is(err, ErrResponderForbidden):
-		r.askAnswering()
+		if checked {
+			r.askAnswering()
+		}
 		return refused(wire.ChoiceDecisionOutcomeForbidden)
 	case errors.Is(err, asks.ErrChoiceNotShared):
 		return refused(wire.ChoiceDecisionOutcomeForbidden)

@@ -9,6 +9,58 @@ import (
 	"github.com/openabstractions/abstraction-identity/listen"
 )
 
+func TestProgramReviewPresentationClaimLeavesUnnamedOccurrencePending(t *testing.T) {
+	b, err := LoadApplicationBook(filepath.Join(t.TempDir(), "application.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	groupTarget := ProgramReviewTarget{Program: `C:\fixture\first.exe`, Revision: "old", Image: strings.Repeat("a", 64), FileKey: "native-file", Spec: strings.Repeat("b", 64), Cause: "shipped:unrecorded", Supported: true}
+	ask := func(request string, targets ...ProgramReviewTarget) Record {
+		t.Helper()
+		slots, err := ProgramReviewSlots(ProgramReviewFacts{Targets: targets})
+		if err != nil {
+			t.Fatal(err)
+		}
+		record, outcome, err := b.AskApplication("runtime", "runtime", request, ProgramReviewKey, slots, listen.Seen{})
+		if err != nil || outcome != "pending" {
+			t.Fatal(outcome, err)
+		}
+		return record
+	}
+	group := ask("group", groupTarget, ProgramReviewTarget{Program: `C:\fixture\second.exe`, Revision: "current", Cause: "identity:unavailable"})
+	namedLeft, namedRight := groupTarget, groupTarget
+	namedLeft.Program, namedLeft.Title = `C:\fixture\lemonaded.exe`, "Lemonade"
+	namedRight.Program, namedRight.Title = `C:\fixture\pytorchd.exe`, "Diffusers"
+	unlabelled := namedRight
+	unlabelled.Title = ""
+	mixed := ask("mixed-tools", namedLeft, unlabelled)
+	namedGroup := ask("named-tools", namedLeft, namedRight)
+	session := PresentationSession{Account: b.owner, Session: "session"}
+
+	claim, err := b.ClaimPresentation(session)
+	if err != nil || claim.ID != namedGroup.ID {
+		t.Fatalf("earlier unnamed review ran before the named tools group: %+v %v", claim, err)
+	}
+	b.ReleasePresentation(session, claim.Token, true)
+	namedTarget := groupTarget
+	namedTarget.Program, namedTarget.Cause, namedTarget.Title = `C:\fixture\third.exe`, ProgramReviewUnsignedChanged, "ComfyUI"
+	named := ask("named", namedTarget)
+	claim, err = b.ClaimPresentation(session)
+	if err != nil || claim.ID != named.ID {
+		t.Fatalf("named application review lost its native route: %+v %v", claim, err)
+	}
+	b.ReleasePresentation(session, claim.Token, true)
+	if claim, err := b.ClaimPresentation(session); err != nil || claim.ID != "" {
+		t.Fatalf("unnamed review acquired a popup lease: %+v %v", claim, err)
+	}
+	for _, record := range []Record{group, mixed} {
+		current, found, err := b.ApplicationRecord(record.ID)
+		if err != nil || !found || !current.Pending() || current.About != record.About {
+			t.Fatalf("popup selection changed the pending review: %+v %v", current, err)
+		}
+	}
+}
+
 func TestProgramReviewWithdrawalSelectsOnlyItsOwnPendingOccurrence(t *testing.T) {
 	b, err := LoadApplicationBook(filepath.Join(t.TempDir(), "application.json"))
 	if err != nil {

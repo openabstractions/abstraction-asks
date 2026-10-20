@@ -7,6 +7,14 @@ import "time"
 
 import "runtime/debug"
 
+import "log/slog"
+
+import "context"
+
+import "crypto/rand"
+
+import "encoding/base64"
+
 type Raw = string
 
 func escByte(out []byte, c byte) []byte {
@@ -891,6 +899,245 @@ func (v Answerer) IsKnown() bool { return v.Known() }
 
 // Known reports whether v is a member of Answerer.
 func (v Answerer) Known() bool {
+	_, ok := v.WireName()
+	return ok
+}
+
+// OccurrenceState is a closed vocabulary. Its numeric values are private implementation
+// tags; String and ParseOccurrenceState preserve the exact wire words.
+type OccurrenceState uint32
+
+const (
+	OccurrenceStatePending   OccurrenceState = 1
+	OccurrenceStateAnswered  OccurrenceState = 2
+	OccurrenceStateEnforced  OccurrenceState = 3
+	OccurrenceStateWithdrawn OccurrenceState = 4
+	OccurrenceStateExpired   OccurrenceState = 5
+)
+
+// String returns v's exact wire word, or the empty string for an invalid value.
+func (v OccurrenceState) String() string {
+	word, _ := v.WireName()
+	return word
+}
+
+// WireName returns v's exact wire word and whether v names a member.
+func (v OccurrenceState) WireName() (string, bool) {
+	switch v {
+	case OccurrenceStatePending:
+		return "pending", true
+	case OccurrenceStateAnswered:
+		return "answered", true
+	case OccurrenceStateEnforced:
+		return "enforced", true
+	case OccurrenceStateWithdrawn:
+		return "withdrawn", true
+	case OccurrenceStateExpired:
+		return "expired", true
+	}
+	return "", false
+}
+
+// ParseOccurrenceState returns the member named by an exact wire word.
+func ParseOccurrenceState(word string) (OccurrenceState, bool) {
+	switch word {
+	case "pending":
+		return OccurrenceStatePending, true
+	case "answered":
+		return OccurrenceStateAnswered, true
+	case "enforced":
+		return OccurrenceStateEnforced, true
+	case "withdrawn":
+		return OccurrenceStateWithdrawn, true
+	case "expired":
+		return OccurrenceStateExpired, true
+	}
+	return OccurrenceState(0), false
+}
+
+// MarshalText preserves the member's exact wire word for standard text users,
+// including JSON object keys. Invalid and zero values are refused.
+func (v OccurrenceState) MarshalText() ([]byte, error) {
+	word, ok := v.WireName()
+	if !ok {
+		return nil, &Refusal{Word: "bad_enum", Offset: 0}
+	}
+	return []byte(word), nil
+}
+
+// UnmarshalText accepts an exact wire word and refuses unknown text.
+func (v *OccurrenceState) UnmarshalText(text []byte) error {
+	word, ok := ParseOccurrenceState(string(text))
+	if !ok {
+		return &Refusal{Word: "bad_enum", Offset: 0}
+	}
+	*v = word
+	return nil
+}
+
+// MarshalJSON keeps closed vocabularies as JSON strings rather than their
+// private numeric implementation tags.
+func (v OccurrenceState) MarshalJSON() ([]byte, error) {
+	word, ok := v.WireName()
+	if !ok {
+		return nil, &Refusal{Word: "bad_enum", Offset: 0}
+	}
+	return esc(nil, word), nil
+}
+
+// UnmarshalJSON accepts only an exact JSON string member. Numbers, null and
+// unknown strings are refused by the same codec rules as generated records.
+func (v *OccurrenceState) UnmarshalJSON(data []byte) error {
+	r := reader{buf: data}
+	r.ws()
+	word, err := r.str()
+	if err != nil {
+		return err
+	}
+	r.ws()
+	if r.pos != len(r.buf) {
+		return r.refuse("trailing_bytes")
+	}
+	parsed, ok := ParseOccurrenceState(word)
+	if !ok {
+		return r.refuse("bad_enum")
+	}
+	*v = parsed
+	return nil
+}
+
+// OccurrenceStateValues returns every member of OccurrenceState in declaration order, in a new slice.
+func OccurrenceStateValues() []OccurrenceState {
+	return []OccurrenceState{OccurrenceStatePending, OccurrenceStateAnswered, OccurrenceStateEnforced, OccurrenceStateWithdrawn, OccurrenceStateExpired}
+}
+
+// IsKnown reports whether v is a declared member of OccurrenceState.
+func (v OccurrenceState) IsKnown() bool { return v.Known() }
+
+// Known reports whether v is a member of OccurrenceState.
+func (v OccurrenceState) Known() bool {
+	_, ok := v.WireName()
+	return ok
+}
+
+// OccurrenceKind is a closed vocabulary. Its numeric values are private implementation
+// tags; String and ParseOccurrenceKind preserve the exact wire words.
+type OccurrenceKind uint32
+
+const (
+	OccurrenceKindQuestion     OccurrenceKind = 1
+	OccurrenceKindPermission   OccurrenceKind = 2
+	OccurrenceKindChoice       OccurrenceKind = 3
+	OccurrenceKindNotification OccurrenceKind = 4
+	OccurrenceKindTerms        OccurrenceKind = 5
+	OccurrenceKindLink         OccurrenceKind = 6
+)
+
+// String returns v's exact wire word, or the empty string for an invalid value.
+func (v OccurrenceKind) String() string {
+	word, _ := v.WireName()
+	return word
+}
+
+// WireName returns v's exact wire word and whether v names a member.
+func (v OccurrenceKind) WireName() (string, bool) {
+	switch v {
+	case OccurrenceKindQuestion:
+		return "question", true
+	case OccurrenceKindPermission:
+		return "permission", true
+	case OccurrenceKindChoice:
+		return "choice", true
+	case OccurrenceKindNotification:
+		return "notification", true
+	case OccurrenceKindTerms:
+		return "terms", true
+	case OccurrenceKindLink:
+		return "link", true
+	}
+	return "", false
+}
+
+// ParseOccurrenceKind returns the member named by an exact wire word.
+func ParseOccurrenceKind(word string) (OccurrenceKind, bool) {
+	switch word {
+	case "question":
+		return OccurrenceKindQuestion, true
+	case "permission":
+		return OccurrenceKindPermission, true
+	case "choice":
+		return OccurrenceKindChoice, true
+	case "notification":
+		return OccurrenceKindNotification, true
+	case "terms":
+		return OccurrenceKindTerms, true
+	case "link":
+		return OccurrenceKindLink, true
+	}
+	return OccurrenceKind(0), false
+}
+
+// MarshalText preserves the member's exact wire word for standard text users,
+// including JSON object keys. Invalid and zero values are refused.
+func (v OccurrenceKind) MarshalText() ([]byte, error) {
+	word, ok := v.WireName()
+	if !ok {
+		return nil, &Refusal{Word: "bad_enum", Offset: 0}
+	}
+	return []byte(word), nil
+}
+
+// UnmarshalText accepts an exact wire word and refuses unknown text.
+func (v *OccurrenceKind) UnmarshalText(text []byte) error {
+	word, ok := ParseOccurrenceKind(string(text))
+	if !ok {
+		return &Refusal{Word: "bad_enum", Offset: 0}
+	}
+	*v = word
+	return nil
+}
+
+// MarshalJSON keeps closed vocabularies as JSON strings rather than their
+// private numeric implementation tags.
+func (v OccurrenceKind) MarshalJSON() ([]byte, error) {
+	word, ok := v.WireName()
+	if !ok {
+		return nil, &Refusal{Word: "bad_enum", Offset: 0}
+	}
+	return esc(nil, word), nil
+}
+
+// UnmarshalJSON accepts only an exact JSON string member. Numbers, null and
+// unknown strings are refused by the same codec rules as generated records.
+func (v *OccurrenceKind) UnmarshalJSON(data []byte) error {
+	r := reader{buf: data}
+	r.ws()
+	word, err := r.str()
+	if err != nil {
+		return err
+	}
+	r.ws()
+	if r.pos != len(r.buf) {
+		return r.refuse("trailing_bytes")
+	}
+	parsed, ok := ParseOccurrenceKind(word)
+	if !ok {
+		return r.refuse("bad_enum")
+	}
+	*v = parsed
+	return nil
+}
+
+// OccurrenceKindValues returns every member of OccurrenceKind in declaration order, in a new slice.
+func OccurrenceKindValues() []OccurrenceKind {
+	return []OccurrenceKind{OccurrenceKindQuestion, OccurrenceKindPermission, OccurrenceKindChoice, OccurrenceKindNotification, OccurrenceKindTerms, OccurrenceKindLink}
+}
+
+// IsKnown reports whether v is a declared member of OccurrenceKind.
+func (v OccurrenceKind) IsKnown() bool { return v.Known() }
+
+// Known reports whether v is a member of OccurrenceKind.
+func (v OccurrenceKind) Known() bool {
 	_, ok := v.WireName()
 	return ok
 }
@@ -2533,11 +2780,12 @@ const (
 	ServiceErrorCodeUnknownService ServiceErrorCode = "unknown_service"
 	ServiceErrorCodeUnknownMethod  ServiceErrorCode = "unknown_method"
 	ServiceErrorCodeWrongMode      ServiceErrorCode = "wrong_mode"
+	ServiceErrorCodeInternal       ServiceErrorCode = "internal"
 )
 
 // ServiceErrorCodeValues returns every member of ServiceErrorCode in declaration order, in a new slice.
 func ServiceErrorCodeValues() []ServiceErrorCode {
-	return []ServiceErrorCode{ServiceErrorCodeHandlerError, ServiceErrorCodeInvalidResult, ServiceErrorCodeUnknownVersion, ServiceErrorCodeUnknownService, ServiceErrorCodeUnknownMethod, ServiceErrorCodeWrongMode}
+	return []ServiceErrorCode{ServiceErrorCodeHandlerError, ServiceErrorCodeInvalidResult, ServiceErrorCodeUnknownVersion, ServiceErrorCodeUnknownService, ServiceErrorCodeUnknownMethod, ServiceErrorCodeWrongMode, ServiceErrorCodeInternal}
 }
 
 // IsKnown reports whether v is a declared member of ServiceErrorCode.
@@ -2546,7 +2794,7 @@ func (v ServiceErrorCode) IsKnown() bool { return v.Known() }
 // Known reports whether v is a member of ServiceErrorCode.
 func (v ServiceErrorCode) Known() bool {
 	switch v {
-	case ServiceErrorCodeHandlerError, ServiceErrorCodeInvalidResult, ServiceErrorCodeUnknownVersion, ServiceErrorCodeUnknownService, ServiceErrorCodeUnknownMethod, ServiceErrorCodeWrongMode:
+	case ServiceErrorCodeHandlerError, ServiceErrorCodeInvalidResult, ServiceErrorCodeUnknownVersion, ServiceErrorCodeUnknownService, ServiceErrorCodeUnknownMethod, ServiceErrorCodeWrongMode, ServiceErrorCodeInternal:
 		return true
 	}
 	return false
@@ -3369,6 +3617,33 @@ type QuestionContent struct {
 	Content  *CatalogueContent
 }
 
+// One occurrence's state after a change. Kind names the operator read that
+// discloses it: question is ReadQuestionContent, permission is
+// permission-operator@1 ReadPermissionDetails, and choice is ReadChoice.
+// Pending is an admission. Answered is a recorded answer, a dismissal or an
+// acknowledged choice. Enforced is an answered Allow whose rights rule has
+// landed; an answer with no rights effect never reads enforced. Withdrawn is an
+// occurrence that left the Book unanswered or was released, and expired is one
+// whose pending deadline passed. The change carries no record: the operator
+// reads it by id under the same authorization.
+type OccurrenceChange struct {
+	ID    string
+	Kind  OccurrenceKind
+	State OccurrenceState
+}
+
+// After a cursor, at most 256 changes in the order they committed; next
+// continues from the last change returned, and is the cursor given when none
+// is. An empty cursor returns every pending occurrence as pending, with next at
+// the newest change. Gap means the cursor is older than the retained changes or
+// another host epoch: restart with an empty cursor. Refusals carry no changes
+// and an empty next.
+type OccurrenceChangePage struct {
+	Outcome OperatorPageOutcome
+	Changes []OccurrenceChange
+	Next    string
+}
+
 // Caller-created immutable ordinary request identity: key is 1..128 UTF-8 bytes
 // without controls and replay_until_ms is an absolute Unix millisecond
 // deadline. Create it once and retain both fields unchanged for all retries.
@@ -3789,6 +4064,20 @@ type NotifierPage struct {
 	Complete  bool
 }
 
+// Notification occurrences changed after the caller's cursor, each as it stands
+// now with its presentation token, at most 64 records and 256 KiB. removed
+// lists the ids of occurrences no longer retained. An empty cursor returns
+// every retained occurrence. next continues from the last change returned, and
+// from the cursor given when none is. Gap means the cursor is older than the
+// retained changes or another host epoch: restart with an empty cursor.
+// Refusals carry no records and an empty next.
+type NotificationChangePage struct {
+	Outcome OperatorPageOutcome
+	Records []NotificationRecord
+	Removed []string
+	Next    string
+}
+
 // The one refusal record every OA service carries beside a refusing outcome
 // (RIGHTS-E3; conventions CONV-E4). source names the authority that refused:
 // rights, credentials, license, terms, identity or os. decision is denied for
@@ -3937,6 +4226,11 @@ type oaQuestionOperatorListAnswersArguments struct {
 	Limit  int64
 }
 
+type oaQuestionOperatorObserveArguments struct {
+	Cursor string
+	WaitMs int64
+}
+
 type oaChoiceApplicationAskArguments struct {
 	Request ChoiceRequest
 }
@@ -4063,11 +4357,17 @@ type oaNotificationOperatorListNotifiersArguments struct {
 	Limit  int64
 }
 
+type oaNotificationOperatorObserveArguments struct {
+	Cursor string
+	WaitMs int64
+}
+
 type oaServiceFrame struct {
 	Version   int32
 	Service   string
 	Method    string
 	Arguments Raw
+	TimeoutMs *int64
 }
 
 type oaServiceReply struct {
@@ -4145,6 +4445,10 @@ type oaQuestionOperatorAnswerQuestionIfPendingResult struct {
 
 type oaQuestionOperatorListAnswersResult struct {
 	Value AnswerEntryPage
+}
+
+type oaQuestionOperatorObserveResult struct {
+	Value OccurrenceChangePage
 }
 
 type oaChoiceApplicationAskResult struct {
@@ -4253,6 +4557,10 @@ type oaNotificationOperatorWithdrawProgramResult struct {
 
 type oaNotificationOperatorListNotifiersResult struct {
 	Value NotifierPage
+}
+
+type oaNotificationOperatorObserveResult struct {
+	Value NotificationChangePage
 }
 
 func encQuestion(out []byte, v *Question, depth int) []byte {
@@ -4900,6 +5208,77 @@ func encQuestionContent(out []byte, v *QuestionContent, depth int) []byte {
 		out = append(out, ':', ' ')
 		out = encCatalogueContent(out, v.Content, depth+1)
 	}
+	out = append(out, '\n')
+	out = pad(out, depth)
+	return append(out, '}')
+}
+
+func encOccurrenceChange(out []byte, v *OccurrenceChange, depth int) []byte {
+	if n := len(v.ID); n < 1 || n > 128 {
+		panic(&Refusal{Word: "bad_value", Offset: 0})
+	}
+	for _, c := range v.ID {
+		if c < 0x20 || c >= 0x7f && c <= 0x9f {
+			panic(&Refusal{Word: "bad_value", Offset: 0})
+		}
+	}
+	if !(v.Kind).Known() {
+		panic(&Refusal{Word: "bad_enum", Offset: 0})
+	}
+	if !(v.State).Known() {
+		panic(&Refusal{Word: "bad_enum", Offset: 0})
+	}
+	out = append(out, '{')
+	out = append(out, '\n')
+	out = pad(out, depth+1)
+	out = esc(out, "id")
+	out = append(out, ':', ' ')
+	out = esc(out, v.ID)
+	out = append(out, ',')
+	out = append(out, '\n')
+	out = pad(out, depth+1)
+	out = esc(out, "kind")
+	out = append(out, ':', ' ')
+	out = esc(out, v.Kind.String())
+	out = append(out, ',')
+	out = append(out, '\n')
+	out = pad(out, depth+1)
+	out = esc(out, "state")
+	out = append(out, ':', ' ')
+	out = esc(out, v.State.String())
+	out = append(out, '\n')
+	out = pad(out, depth)
+	return append(out, '}')
+}
+
+func encOccurrenceChangePage(out []byte, v *OccurrenceChangePage, depth int) []byte {
+	if n := len(v.Changes); n > 256 {
+		panic(&Refusal{Word: "bad_value", Offset: 0})
+	}
+	if n := len(v.Next); n > 256 {
+		panic(&Refusal{Word: "bad_value", Offset: 0})
+	}
+	if !(v.Outcome).Known() {
+		panic(&Refusal{Word: "bad_enum", Offset: 0})
+	}
+	out = append(out, '{')
+	out = append(out, '\n')
+	out = pad(out, depth+1)
+	out = esc(out, "outcome")
+	out = append(out, ':', ' ')
+	out = esc(out, v.Outcome.String())
+	out = append(out, ',')
+	out = append(out, '\n')
+	out = pad(out, depth+1)
+	out = esc(out, "changes")
+	out = append(out, ':', ' ')
+	out = encList(out, v.Changes, depth+1, encOccurrenceChange)
+	out = append(out, ',')
+	out = append(out, '\n')
+	out = pad(out, depth+1)
+	out = esc(out, "next")
+	out = append(out, ':', ' ')
+	out = esc(out, v.Next)
 	out = append(out, '\n')
 	out = pad(out, depth)
 	return append(out, '}')
@@ -6261,6 +6640,60 @@ func encNotifierPage(out []byte, v *NotifierPage, depth int) []byte {
 	return append(out, '}')
 }
 
+func encNotificationChangePage(out []byte, v *NotificationChangePage, depth int) []byte {
+	if n := len(v.Records); n > 64 {
+		panic(&Refusal{Word: "bad_value", Offset: 0})
+	}
+	if n := len(v.Removed); n > 256 {
+		panic(&Refusal{Word: "bad_value", Offset: 0})
+	}
+	for _, oaElement := range v.Removed {
+		if n := len(oaElement); n < 1 || n > 128 {
+			panic(&Refusal{Word: "bad_value", Offset: 0})
+		}
+	}
+	for _, oaElement := range v.Removed {
+		for _, c := range oaElement {
+			if c < 0x20 || c >= 0x7f && c <= 0x9f {
+				panic(&Refusal{Word: "bad_value", Offset: 0})
+			}
+		}
+	}
+	if n := len(v.Next); n > 256 {
+		panic(&Refusal{Word: "bad_value", Offset: 0})
+	}
+	if !(v.Outcome).Known() {
+		panic(&Refusal{Word: "bad_enum", Offset: 0})
+	}
+	out = append(out, '{')
+	out = append(out, '\n')
+	out = pad(out, depth+1)
+	out = esc(out, "outcome")
+	out = append(out, ':', ' ')
+	out = esc(out, v.Outcome.String())
+	out = append(out, ',')
+	out = append(out, '\n')
+	out = pad(out, depth+1)
+	out = esc(out, "records")
+	out = append(out, ':', ' ')
+	out = encList(out, v.Records, depth+1, encNotificationRecord)
+	out = append(out, ',')
+	out = append(out, '\n')
+	out = pad(out, depth+1)
+	out = esc(out, "removed")
+	out = append(out, ':', ' ')
+	out = strs(out, v.Removed, depth+1)
+	out = append(out, ',')
+	out = append(out, '\n')
+	out = pad(out, depth+1)
+	out = esc(out, "next")
+	out = append(out, ':', ' ')
+	out = esc(out, v.Next)
+	out = append(out, '\n')
+	out = pad(out, depth)
+	return append(out, '}')
+}
+
 func encEndpointRefusalDetail(out []byte, v *EndpointRefusalDetail, depth int) []byte {
 	if depth < 0 || depth >= 64 {
 		panic(&Refusal{Word: "depth_exceeded"})
@@ -6875,6 +7308,30 @@ func encOAQuestionOperatorListAnswersArguments(out []byte, v *oaQuestionOperator
 	return append(out, '}')
 }
 
+func encOAQuestionOperatorObserveArguments(out []byte, v *oaQuestionOperatorObserveArguments, depth int) []byte {
+	if n := len(v.Cursor); n > 256 {
+		panic(&Refusal{Word: "bad_value", Offset: 0})
+	}
+	if v.WaitMs < 0 || v.WaitMs > 30000 {
+		panic(&Refusal{Word: "bad_value", Offset: 0})
+	}
+	out = append(out, '{')
+	out = append(out, '\n')
+	out = pad(out, depth+1)
+	out = esc(out, "cursor")
+	out = append(out, ':', ' ')
+	out = esc(out, v.Cursor)
+	out = append(out, ',')
+	out = append(out, '\n')
+	out = pad(out, depth+1)
+	out = esc(out, "wait_ms")
+	out = append(out, ':', ' ')
+	out = num(out, v.WaitMs)
+	out = append(out, '\n')
+	out = pad(out, depth)
+	return append(out, '}')
+}
+
 func encOAChoiceApplicationAskArguments(out []byte, v *oaChoiceApplicationAskArguments, depth int) []byte {
 	out = append(out, '{')
 	out = append(out, '\n')
@@ -7321,6 +7778,30 @@ func encOANotificationOperatorListNotifiersArguments(out []byte, v *oaNotificati
 	return append(out, '}')
 }
 
+func encOANotificationOperatorObserveArguments(out []byte, v *oaNotificationOperatorObserveArguments, depth int) []byte {
+	if n := len(v.Cursor); n > 256 {
+		panic(&Refusal{Word: "bad_value", Offset: 0})
+	}
+	if v.WaitMs < 0 || v.WaitMs > 30000 {
+		panic(&Refusal{Word: "bad_value", Offset: 0})
+	}
+	out = append(out, '{')
+	out = append(out, '\n')
+	out = pad(out, depth+1)
+	out = esc(out, "cursor")
+	out = append(out, ':', ' ')
+	out = esc(out, v.Cursor)
+	out = append(out, ',')
+	out = append(out, '\n')
+	out = pad(out, depth+1)
+	out = esc(out, "wait_ms")
+	out = append(out, ':', ' ')
+	out = num(out, v.WaitMs)
+	out = append(out, '\n')
+	out = pad(out, depth)
+	return append(out, '}')
+}
+
 func encOAServiceFrame(out []byte, v *oaServiceFrame, depth int) []byte {
 	out = append(out, '{')
 	out = append(out, '\n')
@@ -7346,6 +7827,14 @@ func encOAServiceFrame(out []byte, v *oaServiceFrame, depth int) []byte {
 	out = esc(out, "arguments")
 	out = append(out, ':', ' ')
 	out = append(out, v.Arguments...)
+	if v.TimeoutMs != nil {
+		out = append(out, ',')
+		out = append(out, '\n')
+		out = pad(out, depth+1)
+		out = esc(out, "timeout_ms")
+		out = append(out, ':', ' ')
+		out = num(out, *v.TimeoutMs)
+	}
 	out = append(out, '\n')
 	out = pad(out, depth)
 	return append(out, '}')
@@ -7596,6 +8085,18 @@ func encOAQuestionOperatorListAnswersResult(out []byte, v *oaQuestionOperatorLis
 	out = esc(out, "value")
 	out = append(out, ':', ' ')
 	out = encAnswerEntryPage(out, &v.Value, depth+1)
+	out = append(out, '\n')
+	out = pad(out, depth)
+	return append(out, '}')
+}
+
+func encOAQuestionOperatorObserveResult(out []byte, v *oaQuestionOperatorObserveResult, depth int) []byte {
+	out = append(out, '{')
+	out = append(out, '\n')
+	out = pad(out, depth+1)
+	out = esc(out, "value")
+	out = append(out, ':', ' ')
+	out = encOccurrenceChangePage(out, &v.Value, depth+1)
 	out = append(out, '\n')
 	out = pad(out, depth)
 	return append(out, '}')
@@ -7920,6 +8421,18 @@ func encOANotificationOperatorListNotifiersResult(out []byte, v *oaNotificationO
 	out = esc(out, "value")
 	out = append(out, ':', ' ')
 	out = encNotifierPage(out, &v.Value, depth+1)
+	out = append(out, '\n')
+	out = pad(out, depth)
+	return append(out, '}')
+}
+
+func encOANotificationOperatorObserveResult(out []byte, v *oaNotificationOperatorObserveResult, depth int) []byte {
+	out = append(out, '{')
+	out = append(out, '\n')
+	out = pad(out, depth+1)
+	out = esc(out, "value")
+	out = append(out, ':', ' ')
+	out = encNotificationChangePage(out, &v.Value, depth+1)
 	out = append(out, '\n')
 	out = pad(out, depth)
 	return append(out, '}')
@@ -10336,6 +10849,199 @@ func (r *reader) decodeQuestionContent() (*QuestionContent, error) {
 	r.depth--
 	if seen&1 != 1 {
 		return nil, r.refuse("missing_field")
+	}
+	return v, nil
+}
+
+func (r *reader) decodeOccurrenceChange() (*OccurrenceChange, error) {
+	if r.at() != '{' {
+		return nil, r.refuse("wrong_type")
+	}
+	if err := r.enter(); err != nil {
+		return nil, err
+	}
+	r.pos++
+	v := &OccurrenceChange{}
+	var seen uint32
+	r.ws()
+	if r.at() != '}' {
+		for {
+			r.ws()
+			if r.at() != '"' {
+				return nil, r.refuse("malformed")
+			}
+			key, err := r.str()
+			if err != nil {
+				return nil, err
+			}
+			r.ws()
+			if r.at() != ':' {
+				return nil, r.refuse("malformed")
+			}
+			r.pos++
+			r.ws()
+			switch key {
+			case "id":
+				if seen&1 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 1
+				x, err := r.str()
+				if err != nil {
+					return nil, err
+				}
+				v.ID = x
+			case "kind":
+				if seen&2 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 2
+				x, err := r.str()
+				if err != nil {
+					return nil, err
+				}
+				word, ok := ParseOccurrenceKind(x)
+				if !ok {
+					return nil, r.refuse("bad_enum")
+				}
+				v.Kind = word
+			case "state":
+				if seen&4 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 4
+				x, err := r.str()
+				if err != nil {
+					return nil, err
+				}
+				word, ok := ParseOccurrenceState(x)
+				if !ok {
+					return nil, r.refuse("bad_enum")
+				}
+				v.State = word
+			default:
+				return nil, r.refuse("unknown_field")
+			}
+			r.ws()
+			if r.at() != ',' {
+				break
+			}
+			r.pos++
+		}
+	}
+	if r.at() != '}' {
+		return nil, r.refuse("malformed")
+	}
+	r.pos++
+	r.depth--
+	if seen&7 != 7 {
+		return nil, r.refuse("missing_field")
+	}
+	if n := len(v.ID); n < 1 || n > 128 {
+		return nil, r.refuse("bad_value")
+	}
+	for _, c := range v.ID {
+		if c < 0x20 || c >= 0x7f && c <= 0x9f {
+			return nil, r.refuse("bad_value")
+		}
+	}
+	if !(v.Kind).Known() {
+		return nil, r.refuse("bad_enum")
+	}
+	if !(v.State).Known() {
+		return nil, r.refuse("bad_enum")
+	}
+	return v, nil
+}
+
+func (r *reader) decodeOccurrenceChangePage() (*OccurrenceChangePage, error) {
+	if r.at() != '{' {
+		return nil, r.refuse("wrong_type")
+	}
+	if err := r.enter(); err != nil {
+		return nil, err
+	}
+	r.pos++
+	v := &OccurrenceChangePage{}
+	var seen uint32
+	r.ws()
+	if r.at() != '}' {
+		for {
+			r.ws()
+			if r.at() != '"' {
+				return nil, r.refuse("malformed")
+			}
+			key, err := r.str()
+			if err != nil {
+				return nil, err
+			}
+			r.ws()
+			if r.at() != ':' {
+				return nil, r.refuse("malformed")
+			}
+			r.pos++
+			r.ws()
+			switch key {
+			case "outcome":
+				if seen&1 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 1
+				x, err := r.str()
+				if err != nil {
+					return nil, err
+				}
+				word, ok := ParseOperatorPageOutcome(x)
+				if !ok {
+					return nil, r.refuse("bad_enum")
+				}
+				v.Outcome = word
+			case "changes":
+				if seen&2 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 2
+				x, err := decodeList(r, (*reader).decodeOccurrenceChange)
+				if err != nil {
+					return nil, err
+				}
+				v.Changes = x
+			case "next":
+				if seen&4 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 4
+				x, err := r.str()
+				if err != nil {
+					return nil, err
+				}
+				v.Next = x
+			default:
+				return nil, r.refuse("unknown_field")
+			}
+			r.ws()
+			if r.at() != ',' {
+				break
+			}
+			r.pos++
+		}
+	}
+	if r.at() != '}' {
+		return nil, r.refuse("malformed")
+	}
+	r.pos++
+	r.depth--
+	if seen&7 != 7 {
+		return nil, r.refuse("missing_field")
+	}
+	if n := len(v.Changes); n > 256 {
+		return nil, r.refuse("bad_value")
+	}
+	if n := len(v.Next); n > 256 {
+		return nil, r.refuse("bad_value")
+	}
+	if !(v.Outcome).Known() {
+		return nil, r.refuse("bad_enum")
 	}
 	return v, nil
 }
@@ -13781,6 +14487,123 @@ func (r *reader) decodeNotifierPage() (*NotifierPage, error) {
 	return v, nil
 }
 
+func (r *reader) decodeNotificationChangePage() (*NotificationChangePage, error) {
+	if r.at() != '{' {
+		return nil, r.refuse("wrong_type")
+	}
+	if err := r.enter(); err != nil {
+		return nil, err
+	}
+	r.pos++
+	v := &NotificationChangePage{}
+	var seen uint32
+	r.ws()
+	if r.at() != '}' {
+		for {
+			r.ws()
+			if r.at() != '"' {
+				return nil, r.refuse("malformed")
+			}
+			key, err := r.str()
+			if err != nil {
+				return nil, err
+			}
+			r.ws()
+			if r.at() != ':' {
+				return nil, r.refuse("malformed")
+			}
+			r.pos++
+			r.ws()
+			switch key {
+			case "outcome":
+				if seen&1 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 1
+				x, err := r.str()
+				if err != nil {
+					return nil, err
+				}
+				word, ok := ParseOperatorPageOutcome(x)
+				if !ok {
+					return nil, r.refuse("bad_enum")
+				}
+				v.Outcome = word
+			case "records":
+				if seen&2 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 2
+				x, err := decodeList(r, (*reader).decodeNotificationRecord)
+				if err != nil {
+					return nil, err
+				}
+				v.Records = x
+			case "removed":
+				if seen&4 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 4
+				x, err := r.strList()
+				if err != nil {
+					return nil, err
+				}
+				v.Removed = x
+			case "next":
+				if seen&8 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 8
+				x, err := r.str()
+				if err != nil {
+					return nil, err
+				}
+				v.Next = x
+			default:
+				return nil, r.refuse("unknown_field")
+			}
+			r.ws()
+			if r.at() != ',' {
+				break
+			}
+			r.pos++
+		}
+	}
+	if r.at() != '}' {
+		return nil, r.refuse("malformed")
+	}
+	r.pos++
+	r.depth--
+	if seen&15 != 15 {
+		return nil, r.refuse("missing_field")
+	}
+	if n := len(v.Records); n > 64 {
+		return nil, r.refuse("bad_value")
+	}
+	if n := len(v.Removed); n > 256 {
+		return nil, r.refuse("bad_value")
+	}
+	for _, oaElement := range v.Removed {
+		if n := len(oaElement); n < 1 || n > 128 {
+			return nil, r.refuse("bad_value")
+		}
+	}
+	for _, oaElement := range v.Removed {
+		for _, c := range oaElement {
+			if c < 0x20 || c >= 0x7f && c <= 0x9f {
+				return nil, r.refuse("bad_value")
+			}
+		}
+	}
+	if n := len(v.Next); n > 256 {
+		return nil, r.refuse("bad_value")
+	}
+	if !(v.Outcome).Known() {
+		return nil, r.refuse("bad_enum")
+	}
+	return v, nil
+}
+
 func (r *reader) decodeEndpointRefusalDetail() (*EndpointRefusalDetail, error) {
 	previousCeiling := r.ceiling
 	defer func() { r.ceiling = previousCeiling }()
@@ -15525,6 +16348,81 @@ func (r *reader) decodeOAQuestionOperatorListAnswersArguments() (*oaQuestionOper
 	r.depth--
 	if seen&3 != 3 {
 		return nil, r.refuse("missing_field")
+	}
+	return v, nil
+}
+
+func (r *reader) decodeOAQuestionOperatorObserveArguments() (*oaQuestionOperatorObserveArguments, error) {
+	if r.at() != '{' {
+		return nil, r.refuse("wrong_type")
+	}
+	if err := r.enter(); err != nil {
+		return nil, err
+	}
+	r.pos++
+	v := &oaQuestionOperatorObserveArguments{}
+	var seen uint32
+	r.ws()
+	if r.at() != '}' {
+		for {
+			r.ws()
+			if r.at() != '"' {
+				return nil, r.refuse("malformed")
+			}
+			key, err := r.str()
+			if err != nil {
+				return nil, err
+			}
+			r.ws()
+			if r.at() != ':' {
+				return nil, r.refuse("malformed")
+			}
+			r.pos++
+			r.ws()
+			switch key {
+			case "cursor":
+				if seen&1 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 1
+				x, err := r.str()
+				if err != nil {
+					return nil, err
+				}
+				v.Cursor = x
+			case "wait_ms":
+				if seen&2 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 2
+				x, err := r.integer(-9223372036854775808, 9223372036854775807)
+				if err != nil {
+					return nil, err
+				}
+				v.WaitMs = x
+			default:
+				return nil, r.refuse("unknown_field")
+			}
+			r.ws()
+			if r.at() != ',' {
+				break
+			}
+			r.pos++
+		}
+	}
+	if r.at() != '}' {
+		return nil, r.refuse("malformed")
+	}
+	r.pos++
+	r.depth--
+	if seen&3 != 3 {
+		return nil, r.refuse("missing_field")
+	}
+	if n := len(v.Cursor); n > 256 {
+		return nil, r.refuse("bad_value")
+	}
+	if v.WaitMs < 0 || v.WaitMs > 30000 {
+		return nil, r.refuse("bad_value")
 	}
 	return v, nil
 }
@@ -17300,6 +18198,81 @@ func (r *reader) decodeOANotificationOperatorListNotifiersArguments() (*oaNotifi
 	return v, nil
 }
 
+func (r *reader) decodeOANotificationOperatorObserveArguments() (*oaNotificationOperatorObserveArguments, error) {
+	if r.at() != '{' {
+		return nil, r.refuse("wrong_type")
+	}
+	if err := r.enter(); err != nil {
+		return nil, err
+	}
+	r.pos++
+	v := &oaNotificationOperatorObserveArguments{}
+	var seen uint32
+	r.ws()
+	if r.at() != '}' {
+		for {
+			r.ws()
+			if r.at() != '"' {
+				return nil, r.refuse("malformed")
+			}
+			key, err := r.str()
+			if err != nil {
+				return nil, err
+			}
+			r.ws()
+			if r.at() != ':' {
+				return nil, r.refuse("malformed")
+			}
+			r.pos++
+			r.ws()
+			switch key {
+			case "cursor":
+				if seen&1 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 1
+				x, err := r.str()
+				if err != nil {
+					return nil, err
+				}
+				v.Cursor = x
+			case "wait_ms":
+				if seen&2 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 2
+				x, err := r.integer(-9223372036854775808, 9223372036854775807)
+				if err != nil {
+					return nil, err
+				}
+				v.WaitMs = x
+			default:
+				return nil, r.refuse("unknown_field")
+			}
+			r.ws()
+			if r.at() != ',' {
+				break
+			}
+			r.pos++
+		}
+	}
+	if r.at() != '}' {
+		return nil, r.refuse("malformed")
+	}
+	r.pos++
+	r.depth--
+	if seen&3 != 3 {
+		return nil, r.refuse("missing_field")
+	}
+	if n := len(v.Cursor); n > 256 {
+		return nil, r.refuse("bad_value")
+	}
+	if v.WaitMs < 0 || v.WaitMs > 30000 {
+		return nil, r.refuse("bad_value")
+	}
+	return v, nil
+}
+
 func (r *reader) decodeOAServiceFrame() (*oaServiceFrame, error) {
 	if r.at() != '{' {
 		return nil, r.refuse("wrong_type")
@@ -17368,6 +18341,16 @@ func (r *reader) decodeOAServiceFrame() (*oaServiceFrame, error) {
 					return nil, err
 				}
 				v.Arguments = x
+			case "timeout_ms":
+				if seen&16 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 16
+				x, err := r.integer(-9223372036854775808, 9223372036854775807)
+				if err != nil {
+					return nil, err
+				}
+				v.TimeoutMs = &x
 			default:
 				return nil, r.refuse("unknown_field")
 			}
@@ -18476,6 +19459,65 @@ func (r *reader) decodeOAQuestionOperatorListAnswersResult() (*oaQuestionOperato
 				}
 				seen |= 1
 				x, err := r.decodeAnswerEntryPage()
+				if err != nil {
+					return nil, err
+				}
+				v.Value = *x
+			default:
+				return nil, r.refuse("unknown_field")
+			}
+			r.ws()
+			if r.at() != ',' {
+				break
+			}
+			r.pos++
+		}
+	}
+	if r.at() != '}' {
+		return nil, r.refuse("malformed")
+	}
+	r.pos++
+	r.depth--
+	if seen&1 != 1 {
+		return nil, r.refuse("missing_field")
+	}
+	return v, nil
+}
+
+func (r *reader) decodeOAQuestionOperatorObserveResult() (*oaQuestionOperatorObserveResult, error) {
+	if r.at() != '{' {
+		return nil, r.refuse("wrong_type")
+	}
+	if err := r.enter(); err != nil {
+		return nil, err
+	}
+	r.pos++
+	v := &oaQuestionOperatorObserveResult{}
+	var seen uint32
+	r.ws()
+	if r.at() != '}' {
+		for {
+			r.ws()
+			if r.at() != '"' {
+				return nil, r.refuse("malformed")
+			}
+			key, err := r.str()
+			if err != nil {
+				return nil, err
+			}
+			r.ws()
+			if r.at() != ':' {
+				return nil, r.refuse("malformed")
+			}
+			r.pos++
+			r.ws()
+			switch key {
+			case "value":
+				if seen&1 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 1
+				x, err := r.decodeOccurrenceChangePage()
 				if err != nil {
 					return nil, err
 				}
@@ -20094,6 +21136,65 @@ func (r *reader) decodeOANotificationOperatorListNotifiersResult() (*oaNotificat
 	return v, nil
 }
 
+func (r *reader) decodeOANotificationOperatorObserveResult() (*oaNotificationOperatorObserveResult, error) {
+	if r.at() != '{' {
+		return nil, r.refuse("wrong_type")
+	}
+	if err := r.enter(); err != nil {
+		return nil, err
+	}
+	r.pos++
+	v := &oaNotificationOperatorObserveResult{}
+	var seen uint32
+	r.ws()
+	if r.at() != '}' {
+		for {
+			r.ws()
+			if r.at() != '"' {
+				return nil, r.refuse("malformed")
+			}
+			key, err := r.str()
+			if err != nil {
+				return nil, err
+			}
+			r.ws()
+			if r.at() != ':' {
+				return nil, r.refuse("malformed")
+			}
+			r.pos++
+			r.ws()
+			switch key {
+			case "value":
+				if seen&1 != 0 {
+					return nil, r.refuse("duplicate_field")
+				}
+				seen |= 1
+				x, err := r.decodeNotificationChangePage()
+				if err != nil {
+					return nil, err
+				}
+				v.Value = *x
+			default:
+				return nil, r.refuse("unknown_field")
+			}
+			r.ws()
+			if r.at() != ',' {
+				break
+			}
+			r.pos++
+		}
+	}
+	if r.at() != '}' {
+		return nil, r.refuse("malformed")
+	}
+	r.pos++
+	r.depth--
+	if seen&1 != 1 {
+		return nil, r.refuse("missing_field")
+	}
+	return v, nil
+}
+
 func Decode(in []byte) (*Request, error) {
 	r := &reader{buf: in}
 	r.ws()
@@ -20248,6 +21349,20 @@ func ToJSON(v any) (out []byte, err error) {
 			return nil, &Refusal{Word: "wrong_type"}
 		}
 		return encQuestionContent(nil, v, 0), nil
+	case OccurrenceChange:
+		return encOccurrenceChange(nil, &v, 0), nil
+	case *OccurrenceChange:
+		if v == nil {
+			return nil, &Refusal{Word: "wrong_type"}
+		}
+		return encOccurrenceChange(nil, v, 0), nil
+	case OccurrenceChangePage:
+		return encOccurrenceChangePage(nil, &v, 0), nil
+	case *OccurrenceChangePage:
+		if v == nil {
+			return nil, &Refusal{Word: "wrong_type"}
+		}
+		return encOccurrenceChangePage(nil, v, 0), nil
 	case RequestRef:
 		return encRequestRef(nil, &v, 0), nil
 	case *RequestRef:
@@ -20493,6 +21608,13 @@ func ToJSON(v any) (out []byte, err error) {
 			return nil, &Refusal{Word: "wrong_type"}
 		}
 		return encNotifierPage(nil, v, 0), nil
+	case NotificationChangePage:
+		return encNotificationChangePage(nil, &v, 0), nil
+	case *NotificationChangePage:
+		if v == nil {
+			return nil, &Refusal{Word: "wrong_type"}
+		}
+		return encNotificationChangePage(nil, v, 0), nil
 	case EndpointRefusalDetail:
 		return encEndpointRefusalDetail(nil, &v, 0), nil
 	case *EndpointRefusalDetail:
@@ -20781,6 +21903,34 @@ func FromJSON(data []byte, v any) error {
 			return &Refusal{Word: "wrong_type"}
 		}
 		x, err := r.decodeQuestionContent()
+		if err != nil {
+			return err
+		}
+		r.ws()
+		if r.pos < len(r.buf) {
+			return r.refuse("trailing_bytes")
+		}
+		*p = *x
+		return nil
+	case *OccurrenceChange:
+		if p == nil {
+			return &Refusal{Word: "wrong_type"}
+		}
+		x, err := r.decodeOccurrenceChange()
+		if err != nil {
+			return err
+		}
+		r.ws()
+		if r.pos < len(r.buf) {
+			return r.refuse("trailing_bytes")
+		}
+		*p = *x
+		return nil
+	case *OccurrenceChangePage:
+		if p == nil {
+			return &Refusal{Word: "wrong_type"}
+		}
+		x, err := r.decodeOccurrenceChangePage()
 		if err != nil {
 			return err
 		}
@@ -21280,6 +22430,20 @@ func FromJSON(data []byte, v any) error {
 		}
 		*p = *x
 		return nil
+	case *NotificationChangePage:
+		if p == nil {
+			return &Refusal{Word: "wrong_type"}
+		}
+		x, err := r.decodeNotificationChangePage()
+		if err != nil {
+			return err
+		}
+		r.ws()
+		if r.pos < len(r.buf) {
+			return r.refuse("trailing_bytes")
+		}
+		*p = *x
+		return nil
 	case *EndpointRefusalDetail:
 		if p == nil {
 			return &Refusal{Word: "wrong_type"}
@@ -21389,6 +22553,93 @@ func servicePayload(frame []byte) (*oaServiceFrame, error) {
 	return v, nil
 }
 
+// CallContext is the context a handler of frame runs under: parent, the
+// transport's call context, which ends when the caller's connection closes,
+// ending also when the caller's remaining time the envelope carries runs out
+// (timeout_ms, abstraction-ipc IPC-A1). A frame without timeout_ms keeps
+// parent's own deadline, the server's documented default.
+func CallContext(parent context.Context, frame []byte) (context.Context, context.CancelFunc) {
+	v, err := servicePayload(frame)
+	if err != nil {
+		return context.WithCancel(parent)
+	}
+	return callContext(parent, v)
+}
+
+// maxTimeoutMs is 100 years: a timeout_ms above it reads as absent (IPC-A1).
+const maxTimeoutMs = int64(100 * 365 * 24 * 3600 * 1000)
+
+func callContext(parent context.Context, v *oaServiceFrame) (context.Context, context.CancelFunc) {
+	if v.TimeoutMs == nil || *v.TimeoutMs > maxTimeoutMs {
+		return context.WithCancel(parent)
+	}
+	ms := *v.TimeoutMs
+	if ms < 0 {
+		ms = 0
+	}
+	return context.WithTimeout(parent, time.Duration(ms)*time.Millisecond)
+}
+
+// RetimedFrame is frame with its timeout_ms set to timeoutMs, or removed when
+// timeoutMs is nil, for a relay that forwards a frame it received
+// (abstraction-ipc IPC-D2): the remainder to a peer that reads it, nothing to
+// one that did not advertise it (IPC-S6).
+func RetimedFrame(frame []byte, timeoutMs *int64) (out []byte, err error) {
+	defer func() {
+		if p := recover(); p != nil {
+			if e, ok := p.(*Refusal); ok {
+				out = nil
+				err = e
+			} else {
+				panic(p)
+			}
+		}
+	}()
+	v, err := servicePayload(frame)
+	if err != nil {
+		return nil, err
+	}
+	v.TimeoutMs = timeoutMs
+	out = encOAServiceFrame(nil, v, 0)
+	if _, err = servicePayload(out); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// exchangeTimed sends a client's frame. A transport whose peer reads
+// timeout_ms (IPC-S6) has it rebuilt with the call's remaining milliseconds
+// when it writes; any other transport sends frame as it is.
+func exchangeTimed(t interface{}, frame []byte, v oaServiceFrame) ([]byte, error) {
+	if x, ok := t.(interface {
+		ExchangeFrameTimed([]byte, func(int64) ([]byte, error)) ([]byte, error)
+	}); ok {
+		return x.ExchangeFrameTimed(frame, func(ms int64) (out []byte, err error) {
+			defer func() {
+				if p := recover(); p != nil {
+					if e, ok := p.(*Refusal); ok {
+						out = nil
+						err = e
+					} else {
+						panic(p)
+					}
+				}
+			}()
+			v.TimeoutMs = &ms
+			out = encOAServiceFrame(nil, &v, 0)
+			if _, err = servicePayload(out); err != nil {
+				return nil, err
+			}
+			return out, nil
+		})
+	}
+	x, ok := t.(interface{ ExchangeFrame([]byte) ([]byte, error) })
+	if !ok {
+		return nil, DispatchError("wrong_mode")
+	}
+	return x.ExchangeFrame(frame)
+}
+
 // ServiceName validates the request envelope and version for routing. The chosen
 // generated dispatcher validates service, method and typed arguments before use.
 func ServiceName(frame []byte) (string, error) {
@@ -21477,13 +22728,13 @@ func serviceReply(v *oaServiceFrame, payload Raw, err error) (frame []byte, outE
 	}()
 	reply := oaServiceReply{Version: 1, Service: v.Service, Method: v.Method, Ok: err == nil, Payload: payload}
 	if err != nil {
-		e := oaServiceError{Code: string(ServiceErrorCodeHandlerError), Message: "handler failed"}
+		e := oaServiceError{Code: string(ServiceErrorCodeInternal), Message: "handler failed"}
 		switch x := err.(type) {
 		case *ServiceError:
 			if x.Code != "" {
 				e.Code = string(x.Code)
+				e.Message = x.Message
 			}
-			e.Message = x.Message
 		case DispatchError:
 			e.Code = string(x)
 			e.Message = ""
@@ -21503,7 +22754,12 @@ func serviceReply(v *oaServiceFrame, payload Raw, err error) (frame []byte, outE
 	return frame, nil
 }
 
-// handlerPanic writes a recovered handler panic and its stack to standard error.
+// handlerPanicSlog is log/slog's handler as this package found it; a program
+// that replaces it receives handler panics (logging LOG-S18).
+var handlerPanicSlog = slog.Default().Handler()
+
+// handlerPanic writes a recovered handler panic and its stack to standard
+// error, and to the program's own slog handler when it installed one.
 func handlerPanic(service, method string, p interface{}) {
 	value := "a value that is neither a string nor an error"
 	func() {
@@ -21517,7 +22773,14 @@ func handlerPanic(service, method string, p interface{}) {
 			value = v.String()
 		}
 	}()
-	print(service, " ", method, ": handler panic: ", value, "\n", string(debug.Stack()))
+	stack := string(debug.Stack())
+	print(service, " ", method, ": handler panic: ", value, "\n", stack)
+	go func() {
+		defer func() { _ = recover() }()
+		if slog.Default().Handler() != handlerPanicSlog {
+			slog.Error("handler panic", "crash.kind", "panic", "crash.source", "dispatcher", "crash.service", service, "crash.method", method, "crash.value", value, "crash.stack", stack)
+		}
+	}()
 }
 
 // EndpointContract is abstraction.facade/endpoint@1, which every dispatcher
@@ -21635,6 +22898,18 @@ func ServeEndpoint(frame []byte, program, version string, services ...ServedServ
 
 // ServeEndpointWithChecks supplies one program-level observation list.
 func ServeEndpointWithChecks(frame []byte, program, version string, checks []EndpointProducerCheck, services ...ServedService) ([]byte, error) {
+	return serveEndpoint(context.Background(), frame, program, version, checks, services...)
+}
+
+// ServeEndpointContext is ServeEndpoint under the transport's call context,
+// which ends when the caller's connection closes. Each service answers
+// through its ExchangeFrameContext, whose handler runs under ctx ending also
+// at the caller's timeout_ms.
+func ServeEndpointContext(ctx context.Context, frame []byte, program, version string, services ...ServedService) ([]byte, error) {
+	return serveEndpoint(ctx, frame, program, version, nil, services...)
+}
+
+func serveEndpoint(ctx context.Context, frame []byte, program, version string, checks []EndpointProducerCheck, services ...ServedService) ([]byte, error) {
 	v, err := servicePayload(frame)
 	if err != nil {
 		return nil, err
@@ -21649,6 +22924,11 @@ func ServeEndpointWithChecks(frame []byte, program, version string, checks []End
 	for _, service := range services {
 		if service.ServiceContract() != v.Service {
 			continue
+		}
+		if exchanger, ok := service.(interface {
+			ExchangeFrameContext(context.Context, []byte) ([]byte, error)
+		}); ok {
+			return exchanger.ExchangeFrameContext(ctx, frame)
 		}
 		if exchanger, ok := service.(interface{ ExchangeFrame([]byte) ([]byte, error) }); ok {
 			return exchanger.ExchangeFrame(frame)
@@ -21729,7 +23009,7 @@ func ServeEndpointRemote(frame []byte, program, version string, admit func(contr
 		defer func() {
 			if p := recover(); p != nil {
 				handlerPanic(v.Service, v.Method+" admission", p)
-				err = &ServiceError{Code: ServiceErrorCodeHandlerError, Message: "handler failed"}
+				err = &ServiceError{Code: ServiceErrorCodeInternal, Message: "handler failed"}
 			}
 		}()
 		return admit(v.Service, v.Method, profile)
@@ -21791,6 +23071,63 @@ func RemoteMethodProfile(service interface{}, contract, method string) string {
 	return "local"
 }
 
+// contextTransport sends each frame under one context. A context already done
+// sends nothing; otherwise the frame goes through the transport's
+// ExchangeFrameContext or WriteFrameContext when it has them, as
+// listen.FrameClient does, or its ExchangeFrame or WriteFrame.
+type contextTransport struct {
+	transport interface{}
+	ctx       context.Context
+}
+
+func withContext(transport interface{}, ctx context.Context) contextTransport {
+	if c, ok := transport.(contextTransport); ok {
+		transport = c.transport
+	}
+	return contextTransport{transport: transport, ctx: ctx}
+}
+func (c contextTransport) ExchangeFrame(frame []byte) ([]byte, error) {
+	if err := c.ctx.Err(); err != nil {
+		return nil, err
+	}
+	if t, ok := c.transport.(interface {
+		ExchangeFrameContext(context.Context, []byte) ([]byte, error)
+	}); ok {
+		return t.ExchangeFrameContext(c.ctx, frame)
+	}
+	t, ok := c.transport.(interface{ ExchangeFrame([]byte) ([]byte, error) })
+	if !ok {
+		return nil, DispatchError("wrong_mode")
+	}
+	return t.ExchangeFrame(frame)
+}
+func (c contextTransport) ExchangeFrameTimed(frame []byte, timed func(int64) ([]byte, error)) ([]byte, error) {
+	if err := c.ctx.Err(); err != nil {
+		return nil, err
+	}
+	if t, ok := c.transport.(interface {
+		ExchangeFrameTimedContext(context.Context, []byte, func(int64) ([]byte, error)) ([]byte, error)
+	}); ok {
+		return t.ExchangeFrameTimedContext(c.ctx, frame, timed)
+	}
+	return c.ExchangeFrame(frame)
+}
+func (c contextTransport) WriteFrame(frame []byte) error {
+	if err := c.ctx.Err(); err != nil {
+		return err
+	}
+	if t, ok := c.transport.(interface {
+		WriteFrameContext(context.Context, []byte) error
+	}); ok {
+		return t.WriteFrameContext(c.ctx, frame)
+	}
+	t, ok := c.transport.(interface{ WriteFrame([]byte) error })
+	if !ok {
+		return DispatchError("wrong_mode")
+	}
+	return t.WriteFrame(frame)
+}
+
 type QuestionApplication interface {
 	Ask(question ApplicationQuestion) (QuestionObservation, error)
 	Observe(requestKey string, waitMs int64) (QuestionObservation, error)
@@ -21804,8 +23141,26 @@ func NewQuestionApplicationClient(t QuestionApplicationTransport) *QuestionAppli
 	return &QuestionApplicationClient{transport: t}
 }
 
-type QuestionApplicationDispatcher struct{ Handler QuestionApplication }
+type QuestionApplicationDispatcher struct {
+	Handler QuestionApplication
+	// HandlerFor, when set, makes the handler of each call, under a context that
+	// ends when the caller's connection closes or its timeout_ms runs out
+	// (CallContext). It answers in place of Handler.
+	HandlerFor func(ctx context.Context) QuestionApplication
+}
 
+func (d *QuestionApplicationDispatcher) handler(ctx context.Context, v *oaServiceFrame) (QuestionApplication, context.CancelFunc) {
+	if d.HandlerFor == nil {
+		return d.Handler, func() {}
+	}
+	ctx, cancel := callContext(ctx, v)
+	return d.HandlerFor(ctx), cancel
+}
+
+// WithContext returns a client that sends each call under ctx.
+func (c *QuestionApplicationClient) WithContext(ctx context.Context) *QuestionApplicationClient {
+	return &QuestionApplicationClient{transport: withContext(c.transport, ctx)}
+}
 func (d *QuestionApplicationDispatcher) RemoteMethodProfile(contract, method string) (string, bool) {
 	if contract == "abstraction.facade/endpoint@1" && method == "Describe" {
 		return "see", true
@@ -21841,7 +23196,7 @@ func (c *QuestionApplicationClient) Ask(question ApplicationQuestion) (result Qu
 		return
 	}
 	var response []byte
-	response, err = c.transport.ExchangeFrame(frame)
+	response, err = exchangeTimed(c.transport, frame, v)
 	if err != nil {
 		return
 	}
@@ -21887,7 +23242,7 @@ func (c *QuestionApplicationClient) Observe(requestKey string, waitMs int64) (re
 		return
 	}
 	var response []byte
-	response, err = c.transport.ExchangeFrame(frame)
+	response, err = exchangeTimed(c.transport, frame, v)
 	if err != nil {
 		return
 	}
@@ -21966,7 +23321,16 @@ func (d *QuestionApplicationDispatcher) WriteFrame(frame []byte) error {
 		return DispatchError("unknown_method")
 	}
 }
+
+// ExchangeFrame answers one request frame outside any transport call.
 func (d *QuestionApplicationDispatcher) ExchangeFrame(frame []byte) ([]byte, error) {
+	return d.ExchangeFrameContext(context.Background(), frame)
+}
+
+// ExchangeFrameContext answers one request frame. ctx is the transport's call
+// context, which ends when the caller's connection closes; HandlerFor's handler
+// runs under it, ending also at the caller's timeout_ms.
+func (d *QuestionApplicationDispatcher) ExchangeFrameContext(ctx context.Context, frame []byte) ([]byte, error) {
 	v, err := servicePayload(frame)
 	if err != nil {
 		return nil, err
@@ -21992,7 +23356,9 @@ func (d *QuestionApplicationDispatcher) ExchangeFrame(frame []byte) ([]byte, err
 		if r.pos != len(r.buf) {
 			return serviceReply(v, "", r.refuse("trailing_bytes"))
 		}
-		payload, err := d.invokeAsk(args)
+		h, done := d.handler(ctx, v)
+		defer done()
+		payload, err := d.invokeAsk(h, args)
 		return serviceReply(v, payload, err)
 	case "Observe":
 		r := &reader{buf: []byte(v.Arguments), depth: 1}
@@ -22005,13 +23371,15 @@ func (d *QuestionApplicationDispatcher) ExchangeFrame(frame []byte) ([]byte, err
 		if r.pos != len(r.buf) {
 			return serviceReply(v, "", r.refuse("trailing_bytes"))
 		}
-		payload, err := d.invokeObserve(args)
+		h, done := d.handler(ctx, v)
+		defer done()
+		payload, err := d.invokeObserve(h, args)
 		return serviceReply(v, payload, err)
 	default:
 		return serviceReply(v, "", DispatchError("unknown_method"))
 	}
 }
-func (d *QuestionApplicationDispatcher) invokeAsk(args *oaQuestionApplicationAskArguments) (payload Raw, err error) {
+func (d *QuestionApplicationDispatcher) invokeAsk(h QuestionApplication, args *oaQuestionApplicationAskArguments) (payload Raw, err error) {
 	defer func() {
 		if p := recover(); p != nil {
 			payload = ""
@@ -22019,12 +23387,12 @@ func (d *QuestionApplicationDispatcher) invokeAsk(args *oaQuestionApplicationAsk
 				err = &ServiceError{Code: ServiceErrorCodeInvalidResult}
 			} else {
 				handlerPanic("abstraction.asks/application@1", "Ask", p)
-				err = &ServiceError{Code: ServiceErrorCodeHandlerError, Message: "handler failed"}
+				err = &ServiceError{Code: ServiceErrorCodeInternal, Message: "handler failed"}
 			}
 		}
 	}()
 	var result QuestionObservation
-	result, err = d.Handler.Ask(args.Question)
+	result, err = h.Ask(args.Question)
 	if err != nil {
 		return
 	}
@@ -22048,7 +23416,7 @@ func (d *QuestionApplicationDispatcher) invokeAsk(args *oaQuestionApplicationAsk
 	}
 	return
 }
-func (d *QuestionApplicationDispatcher) invokeObserve(args *oaQuestionApplicationObserveArguments) (payload Raw, err error) {
+func (d *QuestionApplicationDispatcher) invokeObserve(h QuestionApplication, args *oaQuestionApplicationObserveArguments) (payload Raw, err error) {
 	defer func() {
 		if p := recover(); p != nil {
 			payload = ""
@@ -22056,12 +23424,12 @@ func (d *QuestionApplicationDispatcher) invokeObserve(args *oaQuestionApplicatio
 				err = &ServiceError{Code: ServiceErrorCodeInvalidResult}
 			} else {
 				handlerPanic("abstraction.asks/application@1", "Observe", p)
-				err = &ServiceError{Code: ServiceErrorCodeHandlerError, Message: "handler failed"}
+				err = &ServiceError{Code: ServiceErrorCodeInternal, Message: "handler failed"}
 			}
 		}
 	}()
 	var result QuestionObservation
-	result, err = d.Handler.Observe(args.RequestKey, args.WaitMs)
+	result, err = h.Observe(args.RequestKey, args.WaitMs)
 	if err != nil {
 		return
 	}
@@ -22101,6 +23469,7 @@ type QuestionOperator interface {
 	ReadQuestionAsker(id string) (QuestionAsker, error)
 	AnswerQuestionIfPending(id, option string) (OperatorDecision, error)
 	ListAnswers(cursor string, limit int64) (AnswerEntryPage, error)
+	Observe(cursor string, waitMs int64) (OccurrenceChangePage, error)
 }
 type QuestionOperatorTransport interface {
 	FrameExchanger
@@ -22111,8 +23480,26 @@ func NewQuestionOperatorClient(t QuestionOperatorTransport) *QuestionOperatorCli
 	return &QuestionOperatorClient{transport: t}
 }
 
-type QuestionOperatorDispatcher struct{ Handler QuestionOperator }
+type QuestionOperatorDispatcher struct {
+	Handler QuestionOperator
+	// HandlerFor, when set, makes the handler of each call, under a context that
+	// ends when the caller's connection closes or its timeout_ms runs out
+	// (CallContext). It answers in place of Handler.
+	HandlerFor func(ctx context.Context) QuestionOperator
+}
 
+func (d *QuestionOperatorDispatcher) handler(ctx context.Context, v *oaServiceFrame) (QuestionOperator, context.CancelFunc) {
+	if d.HandlerFor == nil {
+		return d.Handler, func() {}
+	}
+	ctx, cancel := callContext(ctx, v)
+	return d.HandlerFor(ctx), cancel
+}
+
+// WithContext returns a client that sends each call under ctx.
+func (c *QuestionOperatorClient) WithContext(ctx context.Context) *QuestionOperatorClient {
+	return &QuestionOperatorClient{transport: withContext(c.transport, ctx)}
+}
 func (d *QuestionOperatorDispatcher) RemoteMethodProfile(contract, method string) (string, bool) {
 	if contract == "abstraction.facade/endpoint@1" && method == "Describe" {
 		return "see", true
@@ -22152,6 +23539,8 @@ func (d *QuestionOperatorDispatcher) RemoteMethodProfile(contract, method string
 		return "local", true
 	case "ListAnswers":
 		return "local", true
+	case "Observe":
+		return "local", true
 	}
 	return "local", false
 }
@@ -22172,7 +23561,7 @@ func (c *QuestionOperatorClient) ReadQuestionContent(id string) (result Question
 		return
 	}
 	var response []byte
-	response, err = c.transport.ExchangeFrame(frame)
+	response, err = exchangeTimed(c.transport, frame, v)
 	if err != nil {
 		return
 	}
@@ -22214,7 +23603,7 @@ func (c *QuestionOperatorClient) ListAnswerContents(cursor string, limit int64) 
 		return
 	}
 	var response []byte
-	response, err = c.transport.ExchangeFrame(frame)
+	response, err = exchangeTimed(c.transport, frame, v)
 	if err != nil {
 		return
 	}
@@ -22256,7 +23645,7 @@ func (c *QuestionOperatorClient) ListChoices(cursor string, limit int64) (result
 		return
 	}
 	var response []byte
-	response, err = c.transport.ExchangeFrame(frame)
+	response, err = exchangeTimed(c.transport, frame, v)
 	if err != nil {
 		return
 	}
@@ -22298,7 +23687,7 @@ func (c *QuestionOperatorClient) ReadChoice(id string) (result ChoiceRead, err e
 		return
 	}
 	var response []byte
-	response, err = c.transport.ExchangeFrame(frame)
+	response, err = exchangeTimed(c.transport, frame, v)
 	if err != nil {
 		return
 	}
@@ -22340,7 +23729,7 @@ func (c *QuestionOperatorClient) AnswerChoice(id, option string, ifPending bool)
 		return
 	}
 	var response []byte
-	response, err = c.transport.ExchangeFrame(frame)
+	response, err = exchangeTimed(c.transport, frame, v)
 	if err != nil {
 		return
 	}
@@ -22382,7 +23771,7 @@ func (c *QuestionOperatorClient) DismissChoice(id string) (result ChoiceDecision
 		return
 	}
 	var response []byte
-	response, err = c.transport.ExchangeFrame(frame)
+	response, err = exchangeTimed(c.transport, frame, v)
 	if err != nil {
 		return
 	}
@@ -22424,7 +23813,7 @@ func (c *QuestionOperatorClient) ListQuestions(cursor string, limit int64) (resu
 		return
 	}
 	var response []byte
-	response, err = c.transport.ExchangeFrame(frame)
+	response, err = exchangeTimed(c.transport, frame, v)
 	if err != nil {
 		return
 	}
@@ -22466,7 +23855,7 @@ func (c *QuestionOperatorClient) AnswerQuestion(id, option string) (result Opera
 		return
 	}
 	var response []byte
-	response, err = c.transport.ExchangeFrame(frame)
+	response, err = exchangeTimed(c.transport, frame, v)
 	if err != nil {
 		return
 	}
@@ -22508,7 +23897,7 @@ func (c *QuestionOperatorClient) RetireQuestion(id string) (result OperatorRetir
 		return
 	}
 	var response []byte
-	response, err = c.transport.ExchangeFrame(frame)
+	response, err = exchangeTimed(c.transport, frame, v)
 	if err != nil {
 		return
 	}
@@ -22550,7 +23939,7 @@ func (c *QuestionOperatorClient) ReadAttributedQuestion(id string) (result Attri
 		return
 	}
 	var response []byte
-	response, err = c.transport.ExchangeFrame(frame)
+	response, err = exchangeTimed(c.transport, frame, v)
 	if err != nil {
 		return
 	}
@@ -22592,7 +23981,7 @@ func (c *QuestionOperatorClient) ReadChoiceDetails(id string) (result ChoiceDeta
 		return
 	}
 	var response []byte
-	response, err = c.transport.ExchangeFrame(frame)
+	response, err = exchangeTimed(c.transport, frame, v)
 	if err != nil {
 		return
 	}
@@ -22634,7 +24023,7 @@ func (c *QuestionOperatorClient) ReadQuestionAsker(id string) (result QuestionAs
 		return
 	}
 	var response []byte
-	response, err = c.transport.ExchangeFrame(frame)
+	response, err = exchangeTimed(c.transport, frame, v)
 	if err != nil {
 		return
 	}
@@ -22676,7 +24065,7 @@ func (c *QuestionOperatorClient) AnswerQuestionIfPending(id, option string) (res
 		return
 	}
 	var response []byte
-	response, err = c.transport.ExchangeFrame(frame)
+	response, err = exchangeTimed(c.transport, frame, v)
 	if err != nil {
 		return
 	}
@@ -22718,7 +24107,7 @@ func (c *QuestionOperatorClient) ListAnswers(cursor string, limit int64) (result
 		return
 	}
 	var response []byte
-	response, err = c.transport.ExchangeFrame(frame)
+	response, err = exchangeTimed(c.transport, frame, v)
 	if err != nil {
 		return
 	}
@@ -22742,6 +24131,69 @@ func (c *QuestionOperatorClient) ListAnswers(cursor string, limit int64) (result
 	}
 	result = decoded.Value
 	return
+}
+func (c *QuestionOperatorClient) Observe(cursor string, waitMs int64) (result OccurrenceChangePage, err error) {
+	defer func() {
+		if p := recover(); p != nil {
+			if e, ok := p.(*Refusal); ok {
+				err = e
+			} else {
+				panic(p)
+			}
+		}
+	}()
+	args := oaQuestionOperatorObserveArguments{Cursor: cursor, WaitMs: waitMs}
+	v := oaServiceFrame{Version: 1, Service: "abstraction.asks/operator@1", Method: "Observe", Arguments: Raw(encOAQuestionOperatorObserveArguments(nil, &args, 1))}
+	frame := encOAServiceFrame(nil, &v, 0)
+	if _, err = servicePayload(frame); err != nil {
+		return
+	}
+	var response []byte
+	response, err = exchangeTimed(c.transport, frame, v)
+	if err != nil {
+		return
+	}
+	var payload Raw
+	payload, err = serviceResponse(response, v.Service, v.Method)
+	if err != nil {
+		return
+	}
+	r := &reader{buf: []byte(payload), depth: 1}
+	r.ws()
+	var decoded *oaQuestionOperatorObserveResult
+	decoded, err = r.decodeOAQuestionOperatorObserveResult()
+	if err != nil {
+		return
+	}
+	_ = decoded
+	r.ws()
+	if r.pos != len(r.buf) {
+		err = r.refuse("trailing_bytes")
+		return
+	}
+	result = decoded.Value
+	return
+}
+
+// ObservePages yields one bounded observation per request. A later range resumes
+// at the last successful cursor after an error; no call is retried inside a request.
+func (c *QuestionOperatorClient) ObservePages(cursor string, waitMs int64) func(func(OccurrenceChangePage, error) bool) {
+	return func(_observeYield func(OccurrenceChangePage, error) bool) {
+		if waitMs < 0 || waitMs > 30000 {
+			var _observePage OccurrenceChangePage
+			_observeYield(_observePage, &ServiceError{Code: "invalid_request", Message: "observe wait_ms is 0..30000"})
+			return
+		}
+		for {
+			_observePage, _observeErr := c.Observe(cursor, waitMs)
+			if _observeErr == nil {
+				cursor = _observePage.Next
+			}
+			if !_observeYield(_observePage, _observeErr) || _observeErr != nil {
+				return
+			}
+		}
+	}
 }
 
 // DescribeService is this dispatcher's service as abstraction.facade/endpoint@1 Describe lists it:
@@ -22772,7 +24224,7 @@ func (d *QuestionOperatorDispatcher) ServiceContract() string { return "abstract
 
 // DescribeServiceDefinitionHash is gen --hash over the canonical service definition.
 func (d *QuestionOperatorDispatcher) DescribeServiceDefinitionHash() string {
-	return "sha256:7d0f78758a24c988de96c49bff601e8698a07ca65dc7e5e2bda81766334ed778"
+	return "sha256:55bf13f88eaa909f219ce85ea3b8d6b4415d45a510649c2d3a22beec205340f3"
 }
 func (d *QuestionOperatorDispatcher) WriteFrame(frame []byte) error {
 	v, err := servicePayload(frame)
@@ -22811,11 +24263,22 @@ func (d *QuestionOperatorDispatcher) WriteFrame(frame []byte) error {
 		return DispatchError("wrong_mode")
 	case "ListAnswers":
 		return DispatchError("wrong_mode")
+	case "Observe":
+		return DispatchError("wrong_mode")
 	default:
 		return DispatchError("unknown_method")
 	}
 }
+
+// ExchangeFrame answers one request frame outside any transport call.
 func (d *QuestionOperatorDispatcher) ExchangeFrame(frame []byte) ([]byte, error) {
+	return d.ExchangeFrameContext(context.Background(), frame)
+}
+
+// ExchangeFrameContext answers one request frame. ctx is the transport's call
+// context, which ends when the caller's connection closes; HandlerFor's handler
+// runs under it, ending also at the caller's timeout_ms.
+func (d *QuestionOperatorDispatcher) ExchangeFrameContext(ctx context.Context, frame []byte) ([]byte, error) {
 	v, err := servicePayload(frame)
 	if err != nil {
 		return nil, err
@@ -22841,7 +24304,9 @@ func (d *QuestionOperatorDispatcher) ExchangeFrame(frame []byte) ([]byte, error)
 		if r.pos != len(r.buf) {
 			return serviceReply(v, "", r.refuse("trailing_bytes"))
 		}
-		payload, err := d.invokeReadQuestionContent(args)
+		h, done := d.handler(ctx, v)
+		defer done()
+		payload, err := d.invokeReadQuestionContent(h, args)
 		return serviceReply(v, payload, err)
 	case "ListAnswerContents":
 		r := &reader{buf: []byte(v.Arguments), depth: 1}
@@ -22854,7 +24319,9 @@ func (d *QuestionOperatorDispatcher) ExchangeFrame(frame []byte) ([]byte, error)
 		if r.pos != len(r.buf) {
 			return serviceReply(v, "", r.refuse("trailing_bytes"))
 		}
-		payload, err := d.invokeListAnswerContents(args)
+		h, done := d.handler(ctx, v)
+		defer done()
+		payload, err := d.invokeListAnswerContents(h, args)
 		return serviceReply(v, payload, err)
 	case "ListChoices":
 		r := &reader{buf: []byte(v.Arguments), depth: 1}
@@ -22867,7 +24334,9 @@ func (d *QuestionOperatorDispatcher) ExchangeFrame(frame []byte) ([]byte, error)
 		if r.pos != len(r.buf) {
 			return serviceReply(v, "", r.refuse("trailing_bytes"))
 		}
-		payload, err := d.invokeListChoices(args)
+		h, done := d.handler(ctx, v)
+		defer done()
+		payload, err := d.invokeListChoices(h, args)
 		return serviceReply(v, payload, err)
 	case "ReadChoice":
 		r := &reader{buf: []byte(v.Arguments), depth: 1}
@@ -22880,7 +24349,9 @@ func (d *QuestionOperatorDispatcher) ExchangeFrame(frame []byte) ([]byte, error)
 		if r.pos != len(r.buf) {
 			return serviceReply(v, "", r.refuse("trailing_bytes"))
 		}
-		payload, err := d.invokeReadChoice(args)
+		h, done := d.handler(ctx, v)
+		defer done()
+		payload, err := d.invokeReadChoice(h, args)
 		return serviceReply(v, payload, err)
 	case "AnswerChoice":
 		r := &reader{buf: []byte(v.Arguments), depth: 1}
@@ -22893,7 +24364,9 @@ func (d *QuestionOperatorDispatcher) ExchangeFrame(frame []byte) ([]byte, error)
 		if r.pos != len(r.buf) {
 			return serviceReply(v, "", r.refuse("trailing_bytes"))
 		}
-		payload, err := d.invokeAnswerChoice(args)
+		h, done := d.handler(ctx, v)
+		defer done()
+		payload, err := d.invokeAnswerChoice(h, args)
 		return serviceReply(v, payload, err)
 	case "DismissChoice":
 		r := &reader{buf: []byte(v.Arguments), depth: 1}
@@ -22906,7 +24379,9 @@ func (d *QuestionOperatorDispatcher) ExchangeFrame(frame []byte) ([]byte, error)
 		if r.pos != len(r.buf) {
 			return serviceReply(v, "", r.refuse("trailing_bytes"))
 		}
-		payload, err := d.invokeDismissChoice(args)
+		h, done := d.handler(ctx, v)
+		defer done()
+		payload, err := d.invokeDismissChoice(h, args)
 		return serviceReply(v, payload, err)
 	case "ListQuestions":
 		r := &reader{buf: []byte(v.Arguments), depth: 1}
@@ -22919,7 +24394,9 @@ func (d *QuestionOperatorDispatcher) ExchangeFrame(frame []byte) ([]byte, error)
 		if r.pos != len(r.buf) {
 			return serviceReply(v, "", r.refuse("trailing_bytes"))
 		}
-		payload, err := d.invokeListQuestions(args)
+		h, done := d.handler(ctx, v)
+		defer done()
+		payload, err := d.invokeListQuestions(h, args)
 		return serviceReply(v, payload, err)
 	case "AnswerQuestion":
 		r := &reader{buf: []byte(v.Arguments), depth: 1}
@@ -22932,7 +24409,9 @@ func (d *QuestionOperatorDispatcher) ExchangeFrame(frame []byte) ([]byte, error)
 		if r.pos != len(r.buf) {
 			return serviceReply(v, "", r.refuse("trailing_bytes"))
 		}
-		payload, err := d.invokeAnswerQuestion(args)
+		h, done := d.handler(ctx, v)
+		defer done()
+		payload, err := d.invokeAnswerQuestion(h, args)
 		return serviceReply(v, payload, err)
 	case "RetireQuestion":
 		r := &reader{buf: []byte(v.Arguments), depth: 1}
@@ -22945,7 +24424,9 @@ func (d *QuestionOperatorDispatcher) ExchangeFrame(frame []byte) ([]byte, error)
 		if r.pos != len(r.buf) {
 			return serviceReply(v, "", r.refuse("trailing_bytes"))
 		}
-		payload, err := d.invokeRetireQuestion(args)
+		h, done := d.handler(ctx, v)
+		defer done()
+		payload, err := d.invokeRetireQuestion(h, args)
 		return serviceReply(v, payload, err)
 	case "ReadAttributedQuestion":
 		r := &reader{buf: []byte(v.Arguments), depth: 1}
@@ -22958,7 +24439,9 @@ func (d *QuestionOperatorDispatcher) ExchangeFrame(frame []byte) ([]byte, error)
 		if r.pos != len(r.buf) {
 			return serviceReply(v, "", r.refuse("trailing_bytes"))
 		}
-		payload, err := d.invokeReadAttributedQuestion(args)
+		h, done := d.handler(ctx, v)
+		defer done()
+		payload, err := d.invokeReadAttributedQuestion(h, args)
 		return serviceReply(v, payload, err)
 	case "ReadChoiceDetails":
 		r := &reader{buf: []byte(v.Arguments), depth: 1}
@@ -22971,7 +24454,9 @@ func (d *QuestionOperatorDispatcher) ExchangeFrame(frame []byte) ([]byte, error)
 		if r.pos != len(r.buf) {
 			return serviceReply(v, "", r.refuse("trailing_bytes"))
 		}
-		payload, err := d.invokeReadChoiceDetails(args)
+		h, done := d.handler(ctx, v)
+		defer done()
+		payload, err := d.invokeReadChoiceDetails(h, args)
 		return serviceReply(v, payload, err)
 	case "ReadQuestionAsker":
 		r := &reader{buf: []byte(v.Arguments), depth: 1}
@@ -22984,7 +24469,9 @@ func (d *QuestionOperatorDispatcher) ExchangeFrame(frame []byte) ([]byte, error)
 		if r.pos != len(r.buf) {
 			return serviceReply(v, "", r.refuse("trailing_bytes"))
 		}
-		payload, err := d.invokeReadQuestionAsker(args)
+		h, done := d.handler(ctx, v)
+		defer done()
+		payload, err := d.invokeReadQuestionAsker(h, args)
 		return serviceReply(v, payload, err)
 	case "AnswerQuestionIfPending":
 		r := &reader{buf: []byte(v.Arguments), depth: 1}
@@ -22997,7 +24484,9 @@ func (d *QuestionOperatorDispatcher) ExchangeFrame(frame []byte) ([]byte, error)
 		if r.pos != len(r.buf) {
 			return serviceReply(v, "", r.refuse("trailing_bytes"))
 		}
-		payload, err := d.invokeAnswerQuestionIfPending(args)
+		h, done := d.handler(ctx, v)
+		defer done()
+		payload, err := d.invokeAnswerQuestionIfPending(h, args)
 		return serviceReply(v, payload, err)
 	case "ListAnswers":
 		r := &reader{buf: []byte(v.Arguments), depth: 1}
@@ -23010,13 +24499,30 @@ func (d *QuestionOperatorDispatcher) ExchangeFrame(frame []byte) ([]byte, error)
 		if r.pos != len(r.buf) {
 			return serviceReply(v, "", r.refuse("trailing_bytes"))
 		}
-		payload, err := d.invokeListAnswers(args)
+		h, done := d.handler(ctx, v)
+		defer done()
+		payload, err := d.invokeListAnswers(h, args)
+		return serviceReply(v, payload, err)
+	case "Observe":
+		r := &reader{buf: []byte(v.Arguments), depth: 1}
+		r.ws()
+		args, err := r.decodeOAQuestionOperatorObserveArguments()
+		if err != nil {
+			return serviceReply(v, "", err)
+		}
+		r.ws()
+		if r.pos != len(r.buf) {
+			return serviceReply(v, "", r.refuse("trailing_bytes"))
+		}
+		h, done := d.handler(ctx, v)
+		defer done()
+		payload, err := d.invokeObserve(h, args)
 		return serviceReply(v, payload, err)
 	default:
 		return serviceReply(v, "", DispatchError("unknown_method"))
 	}
 }
-func (d *QuestionOperatorDispatcher) invokeReadQuestionContent(args *oaQuestionOperatorReadQuestionContentArguments) (payload Raw, err error) {
+func (d *QuestionOperatorDispatcher) invokeReadQuestionContent(h QuestionOperator, args *oaQuestionOperatorReadQuestionContentArguments) (payload Raw, err error) {
 	defer func() {
 		if p := recover(); p != nil {
 			payload = ""
@@ -23024,12 +24530,12 @@ func (d *QuestionOperatorDispatcher) invokeReadQuestionContent(args *oaQuestionO
 				err = &ServiceError{Code: ServiceErrorCodeInvalidResult}
 			} else {
 				handlerPanic("abstraction.asks/operator@1", "ReadQuestionContent", p)
-				err = &ServiceError{Code: ServiceErrorCodeHandlerError, Message: "handler failed"}
+				err = &ServiceError{Code: ServiceErrorCodeInternal, Message: "handler failed"}
 			}
 		}
 	}()
 	var result QuestionContent
-	result, err = d.Handler.ReadQuestionContent(args.ID)
+	result, err = h.ReadQuestionContent(args.ID)
 	if err != nil {
 		return
 	}
@@ -23049,7 +24555,7 @@ func (d *QuestionOperatorDispatcher) invokeReadQuestionContent(args *oaQuestionO
 	}
 	return
 }
-func (d *QuestionOperatorDispatcher) invokeListAnswerContents(args *oaQuestionOperatorListAnswerContentsArguments) (payload Raw, err error) {
+func (d *QuestionOperatorDispatcher) invokeListAnswerContents(h QuestionOperator, args *oaQuestionOperatorListAnswerContentsArguments) (payload Raw, err error) {
 	defer func() {
 		if p := recover(); p != nil {
 			payload = ""
@@ -23057,12 +24563,12 @@ func (d *QuestionOperatorDispatcher) invokeListAnswerContents(args *oaQuestionOp
 				err = &ServiceError{Code: ServiceErrorCodeInvalidResult}
 			} else {
 				handlerPanic("abstraction.asks/operator@1", "ListAnswerContents", p)
-				err = &ServiceError{Code: ServiceErrorCodeHandlerError, Message: "handler failed"}
+				err = &ServiceError{Code: ServiceErrorCodeInternal, Message: "handler failed"}
 			}
 		}
 	}()
 	var result AnswerContentPage
-	result, err = d.Handler.ListAnswerContents(args.Cursor, args.Limit)
+	result, err = h.ListAnswerContents(args.Cursor, args.Limit)
 	if err != nil {
 		return
 	}
@@ -23082,7 +24588,7 @@ func (d *QuestionOperatorDispatcher) invokeListAnswerContents(args *oaQuestionOp
 	}
 	return
 }
-func (d *QuestionOperatorDispatcher) invokeListChoices(args *oaQuestionOperatorListChoicesArguments) (payload Raw, err error) {
+func (d *QuestionOperatorDispatcher) invokeListChoices(h QuestionOperator, args *oaQuestionOperatorListChoicesArguments) (payload Raw, err error) {
 	defer func() {
 		if p := recover(); p != nil {
 			payload = ""
@@ -23090,12 +24596,12 @@ func (d *QuestionOperatorDispatcher) invokeListChoices(args *oaQuestionOperatorL
 				err = &ServiceError{Code: ServiceErrorCodeInvalidResult}
 			} else {
 				handlerPanic("abstraction.asks/operator@1", "ListChoices", p)
-				err = &ServiceError{Code: ServiceErrorCodeHandlerError, Message: "handler failed"}
+				err = &ServiceError{Code: ServiceErrorCodeInternal, Message: "handler failed"}
 			}
 		}
 	}()
 	var result ChoicePage
-	result, err = d.Handler.ListChoices(args.Cursor, args.Limit)
+	result, err = h.ListChoices(args.Cursor, args.Limit)
 	if err != nil {
 		return
 	}
@@ -23115,7 +24621,7 @@ func (d *QuestionOperatorDispatcher) invokeListChoices(args *oaQuestionOperatorL
 	}
 	return
 }
-func (d *QuestionOperatorDispatcher) invokeReadChoice(args *oaQuestionOperatorReadChoiceArguments) (payload Raw, err error) {
+func (d *QuestionOperatorDispatcher) invokeReadChoice(h QuestionOperator, args *oaQuestionOperatorReadChoiceArguments) (payload Raw, err error) {
 	defer func() {
 		if p := recover(); p != nil {
 			payload = ""
@@ -23123,12 +24629,12 @@ func (d *QuestionOperatorDispatcher) invokeReadChoice(args *oaQuestionOperatorRe
 				err = &ServiceError{Code: ServiceErrorCodeInvalidResult}
 			} else {
 				handlerPanic("abstraction.asks/operator@1", "ReadChoice", p)
-				err = &ServiceError{Code: ServiceErrorCodeHandlerError, Message: "handler failed"}
+				err = &ServiceError{Code: ServiceErrorCodeInternal, Message: "handler failed"}
 			}
 		}
 	}()
 	var result ChoiceRead
-	result, err = d.Handler.ReadChoice(args.ID)
+	result, err = h.ReadChoice(args.ID)
 	if err != nil {
 		return
 	}
@@ -23148,7 +24654,7 @@ func (d *QuestionOperatorDispatcher) invokeReadChoice(args *oaQuestionOperatorRe
 	}
 	return
 }
-func (d *QuestionOperatorDispatcher) invokeAnswerChoice(args *oaQuestionOperatorAnswerChoiceArguments) (payload Raw, err error) {
+func (d *QuestionOperatorDispatcher) invokeAnswerChoice(h QuestionOperator, args *oaQuestionOperatorAnswerChoiceArguments) (payload Raw, err error) {
 	defer func() {
 		if p := recover(); p != nil {
 			payload = ""
@@ -23156,12 +24662,12 @@ func (d *QuestionOperatorDispatcher) invokeAnswerChoice(args *oaQuestionOperator
 				err = &ServiceError{Code: ServiceErrorCodeInvalidResult}
 			} else {
 				handlerPanic("abstraction.asks/operator@1", "AnswerChoice", p)
-				err = &ServiceError{Code: ServiceErrorCodeHandlerError, Message: "handler failed"}
+				err = &ServiceError{Code: ServiceErrorCodeInternal, Message: "handler failed"}
 			}
 		}
 	}()
 	var result ChoiceDecision
-	result, err = d.Handler.AnswerChoice(args.ID, args.Option, args.IfPending)
+	result, err = h.AnswerChoice(args.ID, args.Option, args.IfPending)
 	if err != nil {
 		return
 	}
@@ -23181,7 +24687,7 @@ func (d *QuestionOperatorDispatcher) invokeAnswerChoice(args *oaQuestionOperator
 	}
 	return
 }
-func (d *QuestionOperatorDispatcher) invokeDismissChoice(args *oaQuestionOperatorDismissChoiceArguments) (payload Raw, err error) {
+func (d *QuestionOperatorDispatcher) invokeDismissChoice(h QuestionOperator, args *oaQuestionOperatorDismissChoiceArguments) (payload Raw, err error) {
 	defer func() {
 		if p := recover(); p != nil {
 			payload = ""
@@ -23189,12 +24695,12 @@ func (d *QuestionOperatorDispatcher) invokeDismissChoice(args *oaQuestionOperato
 				err = &ServiceError{Code: ServiceErrorCodeInvalidResult}
 			} else {
 				handlerPanic("abstraction.asks/operator@1", "DismissChoice", p)
-				err = &ServiceError{Code: ServiceErrorCodeHandlerError, Message: "handler failed"}
+				err = &ServiceError{Code: ServiceErrorCodeInternal, Message: "handler failed"}
 			}
 		}
 	}()
 	var result ChoiceDecision
-	result, err = d.Handler.DismissChoice(args.ID)
+	result, err = h.DismissChoice(args.ID)
 	if err != nil {
 		return
 	}
@@ -23214,7 +24720,7 @@ func (d *QuestionOperatorDispatcher) invokeDismissChoice(args *oaQuestionOperato
 	}
 	return
 }
-func (d *QuestionOperatorDispatcher) invokeListQuestions(args *oaQuestionOperatorListQuestionsArguments) (payload Raw, err error) {
+func (d *QuestionOperatorDispatcher) invokeListQuestions(h QuestionOperator, args *oaQuestionOperatorListQuestionsArguments) (payload Raw, err error) {
 	defer func() {
 		if p := recover(); p != nil {
 			payload = ""
@@ -23222,12 +24728,12 @@ func (d *QuestionOperatorDispatcher) invokeListQuestions(args *oaQuestionOperato
 				err = &ServiceError{Code: ServiceErrorCodeInvalidResult}
 			} else {
 				handlerPanic("abstraction.asks/operator@1", "ListQuestions", p)
-				err = &ServiceError{Code: ServiceErrorCodeHandlerError, Message: "handler failed"}
+				err = &ServiceError{Code: ServiceErrorCodeInternal, Message: "handler failed"}
 			}
 		}
 	}()
 	var result OperatorPage
-	result, err = d.Handler.ListQuestions(args.Cursor, args.Limit)
+	result, err = h.ListQuestions(args.Cursor, args.Limit)
 	if err != nil {
 		return
 	}
@@ -23247,7 +24753,7 @@ func (d *QuestionOperatorDispatcher) invokeListQuestions(args *oaQuestionOperato
 	}
 	return
 }
-func (d *QuestionOperatorDispatcher) invokeAnswerQuestion(args *oaQuestionOperatorAnswerQuestionArguments) (payload Raw, err error) {
+func (d *QuestionOperatorDispatcher) invokeAnswerQuestion(h QuestionOperator, args *oaQuestionOperatorAnswerQuestionArguments) (payload Raw, err error) {
 	defer func() {
 		if p := recover(); p != nil {
 			payload = ""
@@ -23255,12 +24761,12 @@ func (d *QuestionOperatorDispatcher) invokeAnswerQuestion(args *oaQuestionOperat
 				err = &ServiceError{Code: ServiceErrorCodeInvalidResult}
 			} else {
 				handlerPanic("abstraction.asks/operator@1", "AnswerQuestion", p)
-				err = &ServiceError{Code: ServiceErrorCodeHandlerError, Message: "handler failed"}
+				err = &ServiceError{Code: ServiceErrorCodeInternal, Message: "handler failed"}
 			}
 		}
 	}()
 	var result OperatorDecision
-	result, err = d.Handler.AnswerQuestion(args.ID, args.Option)
+	result, err = h.AnswerQuestion(args.ID, args.Option)
 	if err != nil {
 		return
 	}
@@ -23280,7 +24786,7 @@ func (d *QuestionOperatorDispatcher) invokeAnswerQuestion(args *oaQuestionOperat
 	}
 	return
 }
-func (d *QuestionOperatorDispatcher) invokeRetireQuestion(args *oaQuestionOperatorRetireQuestionArguments) (payload Raw, err error) {
+func (d *QuestionOperatorDispatcher) invokeRetireQuestion(h QuestionOperator, args *oaQuestionOperatorRetireQuestionArguments) (payload Raw, err error) {
 	defer func() {
 		if p := recover(); p != nil {
 			payload = ""
@@ -23288,12 +24794,12 @@ func (d *QuestionOperatorDispatcher) invokeRetireQuestion(args *oaQuestionOperat
 				err = &ServiceError{Code: ServiceErrorCodeInvalidResult}
 			} else {
 				handlerPanic("abstraction.asks/operator@1", "RetireQuestion", p)
-				err = &ServiceError{Code: ServiceErrorCodeHandlerError, Message: "handler failed"}
+				err = &ServiceError{Code: ServiceErrorCodeInternal, Message: "handler failed"}
 			}
 		}
 	}()
 	var result OperatorRetirement
-	result, err = d.Handler.RetireQuestion(args.ID)
+	result, err = h.RetireQuestion(args.ID)
 	if err != nil {
 		return
 	}
@@ -23313,7 +24819,7 @@ func (d *QuestionOperatorDispatcher) invokeRetireQuestion(args *oaQuestionOperat
 	}
 	return
 }
-func (d *QuestionOperatorDispatcher) invokeReadAttributedQuestion(args *oaQuestionOperatorReadAttributedQuestionArguments) (payload Raw, err error) {
+func (d *QuestionOperatorDispatcher) invokeReadAttributedQuestion(h QuestionOperator, args *oaQuestionOperatorReadAttributedQuestionArguments) (payload Raw, err error) {
 	defer func() {
 		if p := recover(); p != nil {
 			payload = ""
@@ -23321,12 +24827,12 @@ func (d *QuestionOperatorDispatcher) invokeReadAttributedQuestion(args *oaQuesti
 				err = &ServiceError{Code: ServiceErrorCodeInvalidResult}
 			} else {
 				handlerPanic("abstraction.asks/operator@1", "ReadAttributedQuestion", p)
-				err = &ServiceError{Code: ServiceErrorCodeHandlerError, Message: "handler failed"}
+				err = &ServiceError{Code: ServiceErrorCodeInternal, Message: "handler failed"}
 			}
 		}
 	}()
 	var result AttributedQuestion
-	result, err = d.Handler.ReadAttributedQuestion(args.ID)
+	result, err = h.ReadAttributedQuestion(args.ID)
 	if err != nil {
 		return
 	}
@@ -23346,7 +24852,7 @@ func (d *QuestionOperatorDispatcher) invokeReadAttributedQuestion(args *oaQuesti
 	}
 	return
 }
-func (d *QuestionOperatorDispatcher) invokeReadChoiceDetails(args *oaQuestionOperatorReadChoiceDetailsArguments) (payload Raw, err error) {
+func (d *QuestionOperatorDispatcher) invokeReadChoiceDetails(h QuestionOperator, args *oaQuestionOperatorReadChoiceDetailsArguments) (payload Raw, err error) {
 	defer func() {
 		if p := recover(); p != nil {
 			payload = ""
@@ -23354,12 +24860,12 @@ func (d *QuestionOperatorDispatcher) invokeReadChoiceDetails(args *oaQuestionOpe
 				err = &ServiceError{Code: ServiceErrorCodeInvalidResult}
 			} else {
 				handlerPanic("abstraction.asks/operator@1", "ReadChoiceDetails", p)
-				err = &ServiceError{Code: ServiceErrorCodeHandlerError, Message: "handler failed"}
+				err = &ServiceError{Code: ServiceErrorCodeInternal, Message: "handler failed"}
 			}
 		}
 	}()
 	var result ChoiceDetails
-	result, err = d.Handler.ReadChoiceDetails(args.ID)
+	result, err = h.ReadChoiceDetails(args.ID)
 	if err != nil {
 		return
 	}
@@ -23379,7 +24885,7 @@ func (d *QuestionOperatorDispatcher) invokeReadChoiceDetails(args *oaQuestionOpe
 	}
 	return
 }
-func (d *QuestionOperatorDispatcher) invokeReadQuestionAsker(args *oaQuestionOperatorReadQuestionAskerArguments) (payload Raw, err error) {
+func (d *QuestionOperatorDispatcher) invokeReadQuestionAsker(h QuestionOperator, args *oaQuestionOperatorReadQuestionAskerArguments) (payload Raw, err error) {
 	defer func() {
 		if p := recover(); p != nil {
 			payload = ""
@@ -23387,12 +24893,12 @@ func (d *QuestionOperatorDispatcher) invokeReadQuestionAsker(args *oaQuestionOpe
 				err = &ServiceError{Code: ServiceErrorCodeInvalidResult}
 			} else {
 				handlerPanic("abstraction.asks/operator@1", "ReadQuestionAsker", p)
-				err = &ServiceError{Code: ServiceErrorCodeHandlerError, Message: "handler failed"}
+				err = &ServiceError{Code: ServiceErrorCodeInternal, Message: "handler failed"}
 			}
 		}
 	}()
 	var result QuestionAsker
-	result, err = d.Handler.ReadQuestionAsker(args.ID)
+	result, err = h.ReadQuestionAsker(args.ID)
 	if err != nil {
 		return
 	}
@@ -23412,7 +24918,7 @@ func (d *QuestionOperatorDispatcher) invokeReadQuestionAsker(args *oaQuestionOpe
 	}
 	return
 }
-func (d *QuestionOperatorDispatcher) invokeAnswerQuestionIfPending(args *oaQuestionOperatorAnswerQuestionIfPendingArguments) (payload Raw, err error) {
+func (d *QuestionOperatorDispatcher) invokeAnswerQuestionIfPending(h QuestionOperator, args *oaQuestionOperatorAnswerQuestionIfPendingArguments) (payload Raw, err error) {
 	defer func() {
 		if p := recover(); p != nil {
 			payload = ""
@@ -23420,12 +24926,12 @@ func (d *QuestionOperatorDispatcher) invokeAnswerQuestionIfPending(args *oaQuest
 				err = &ServiceError{Code: ServiceErrorCodeInvalidResult}
 			} else {
 				handlerPanic("abstraction.asks/operator@1", "AnswerQuestionIfPending", p)
-				err = &ServiceError{Code: ServiceErrorCodeHandlerError, Message: "handler failed"}
+				err = &ServiceError{Code: ServiceErrorCodeInternal, Message: "handler failed"}
 			}
 		}
 	}()
 	var result OperatorDecision
-	result, err = d.Handler.AnswerQuestionIfPending(args.ID, args.Option)
+	result, err = h.AnswerQuestionIfPending(args.ID, args.Option)
 	if err != nil {
 		return
 	}
@@ -23445,7 +24951,7 @@ func (d *QuestionOperatorDispatcher) invokeAnswerQuestionIfPending(args *oaQuest
 	}
 	return
 }
-func (d *QuestionOperatorDispatcher) invokeListAnswers(args *oaQuestionOperatorListAnswersArguments) (payload Raw, err error) {
+func (d *QuestionOperatorDispatcher) invokeListAnswers(h QuestionOperator, args *oaQuestionOperatorListAnswersArguments) (payload Raw, err error) {
 	defer func() {
 		if p := recover(); p != nil {
 			payload = ""
@@ -23453,12 +24959,12 @@ func (d *QuestionOperatorDispatcher) invokeListAnswers(args *oaQuestionOperatorL
 				err = &ServiceError{Code: ServiceErrorCodeInvalidResult}
 			} else {
 				handlerPanic("abstraction.asks/operator@1", "ListAnswers", p)
-				err = &ServiceError{Code: ServiceErrorCodeHandlerError, Message: "handler failed"}
+				err = &ServiceError{Code: ServiceErrorCodeInternal, Message: "handler failed"}
 			}
 		}
 	}()
 	var result AnswerEntryPage
-	result, err = d.Handler.ListAnswers(args.Cursor, args.Limit)
+	result, err = h.ListAnswers(args.Cursor, args.Limit)
 	if err != nil {
 		return
 	}
@@ -23467,6 +24973,39 @@ func (d *QuestionOperatorDispatcher) invokeListAnswers(args *oaQuestionOperatorL
 	r := &reader{buf: []byte(payload), depth: 1}
 	r.ws()
 	if _, e := r.decodeOAQuestionOperatorListAnswersResult(); e != nil {
+		payload = ""
+		err = &ServiceError{Code: ServiceErrorCodeInvalidResult}
+		return
+	}
+	r.ws()
+	if r.pos != len(r.buf) {
+		payload = ""
+		err = &ServiceError{Code: ServiceErrorCodeInvalidResult}
+	}
+	return
+}
+func (d *QuestionOperatorDispatcher) invokeObserve(h QuestionOperator, args *oaQuestionOperatorObserveArguments) (payload Raw, err error) {
+	defer func() {
+		if p := recover(); p != nil {
+			payload = ""
+			if _, ok := p.(*Refusal); ok {
+				err = &ServiceError{Code: ServiceErrorCodeInvalidResult}
+			} else {
+				handlerPanic("abstraction.asks/operator@1", "Observe", p)
+				err = &ServiceError{Code: ServiceErrorCodeInternal, Message: "handler failed"}
+			}
+		}
+	}()
+	var result OccurrenceChangePage
+	result, err = h.Observe(args.Cursor, args.WaitMs)
+	if err != nil {
+		return
+	}
+	value := oaQuestionOperatorObserveResult{Value: result}
+	payload = Raw(encOAQuestionOperatorObserveResult(nil, &value, 1))
+	r := &reader{buf: []byte(payload), depth: 1}
+	r.ws()
+	if _, e := r.decodeOAQuestionOperatorObserveResult(); e != nil {
 		payload = ""
 		err = &ServiceError{Code: ServiceErrorCodeInvalidResult}
 		return
@@ -23496,8 +25035,26 @@ func NewChoiceApplicationClient(t ChoiceApplicationTransport) *ChoiceApplication
 	return &ChoiceApplicationClient{transport: t}
 }
 
-type ChoiceApplicationDispatcher struct{ Handler ChoiceApplication }
+type ChoiceApplicationDispatcher struct {
+	Handler ChoiceApplication
+	// HandlerFor, when set, makes the handler of each call, under a context that
+	// ends when the caller's connection closes or its timeout_ms runs out
+	// (CallContext). It answers in place of Handler.
+	HandlerFor func(ctx context.Context) ChoiceApplication
+}
 
+func (d *ChoiceApplicationDispatcher) handler(ctx context.Context, v *oaServiceFrame) (ChoiceApplication, context.CancelFunc) {
+	if d.HandlerFor == nil {
+		return d.Handler, func() {}
+	}
+	ctx, cancel := callContext(ctx, v)
+	return d.HandlerFor(ctx), cancel
+}
+
+// WithContext returns a client that sends each call under ctx.
+func (c *ChoiceApplicationClient) WithContext(ctx context.Context) *ChoiceApplicationClient {
+	return &ChoiceApplicationClient{transport: withContext(c.transport, ctx)}
+}
 func (d *ChoiceApplicationDispatcher) RemoteMethodProfile(contract, method string) (string, bool) {
 	if contract == "abstraction.facade/endpoint@1" && method == "Describe" {
 		return "see", true
@@ -23541,7 +25098,7 @@ func (c *ChoiceApplicationClient) Ask(request ChoiceRequest) (result ChoiceObser
 		return
 	}
 	var response []byte
-	response, err = c.transport.ExchangeFrame(frame)
+	response, err = exchangeTimed(c.transport, frame, v)
 	if err != nil {
 		return
 	}
@@ -23583,7 +25140,7 @@ func (c *ChoiceApplicationClient) Observe(requestRef RequestRef, waitMs int64) (
 		return
 	}
 	var response []byte
-	response, err = c.transport.ExchangeFrame(frame)
+	response, err = exchangeTimed(c.transport, frame, v)
 	if err != nil {
 		return
 	}
@@ -23625,7 +25182,7 @@ func (c *ChoiceApplicationClient) Answer(requestRef RequestRef, option string, i
 		return
 	}
 	var response []byte
-	response, err = c.transport.ExchangeFrame(frame)
+	response, err = exchangeTimed(c.transport, frame, v)
 	if err != nil {
 		return
 	}
@@ -23667,7 +25224,7 @@ func (c *ChoiceApplicationClient) Dismiss(requestRef RequestRef) (result ChoiceD
 		return
 	}
 	var response []byte
-	response, err = c.transport.ExchangeFrame(frame)
+	response, err = exchangeTimed(c.transport, frame, v)
 	if err != nil {
 		return
 	}
@@ -23709,7 +25266,7 @@ func (c *ChoiceApplicationClient) ShareChoice(request ChoiceRequest, assistantOp
 		return
 	}
 	var response []byte
-	response, err = c.transport.ExchangeFrame(frame)
+	response, err = exchangeTimed(c.transport, frame, v)
 	if err != nil {
 		return
 	}
@@ -23751,7 +25308,7 @@ func (c *ChoiceApplicationClient) Acknowledge(requestRef RequestRef, answer Choi
 		return
 	}
 	var response []byte
-	response, err = c.transport.ExchangeFrame(frame)
+	response, err = exchangeTimed(c.transport, frame, v)
 	if err != nil {
 		return
 	}
@@ -23834,7 +25391,16 @@ func (d *ChoiceApplicationDispatcher) WriteFrame(frame []byte) error {
 		return DispatchError("unknown_method")
 	}
 }
+
+// ExchangeFrame answers one request frame outside any transport call.
 func (d *ChoiceApplicationDispatcher) ExchangeFrame(frame []byte) ([]byte, error) {
+	return d.ExchangeFrameContext(context.Background(), frame)
+}
+
+// ExchangeFrameContext answers one request frame. ctx is the transport's call
+// context, which ends when the caller's connection closes; HandlerFor's handler
+// runs under it, ending also at the caller's timeout_ms.
+func (d *ChoiceApplicationDispatcher) ExchangeFrameContext(ctx context.Context, frame []byte) ([]byte, error) {
 	v, err := servicePayload(frame)
 	if err != nil {
 		return nil, err
@@ -23860,7 +25426,9 @@ func (d *ChoiceApplicationDispatcher) ExchangeFrame(frame []byte) ([]byte, error
 		if r.pos != len(r.buf) {
 			return serviceReply(v, "", r.refuse("trailing_bytes"))
 		}
-		payload, err := d.invokeAsk(args)
+		h, done := d.handler(ctx, v)
+		defer done()
+		payload, err := d.invokeAsk(h, args)
 		return serviceReply(v, payload, err)
 	case "Observe":
 		r := &reader{buf: []byte(v.Arguments), depth: 1}
@@ -23873,7 +25441,9 @@ func (d *ChoiceApplicationDispatcher) ExchangeFrame(frame []byte) ([]byte, error
 		if r.pos != len(r.buf) {
 			return serviceReply(v, "", r.refuse("trailing_bytes"))
 		}
-		payload, err := d.invokeObserve(args)
+		h, done := d.handler(ctx, v)
+		defer done()
+		payload, err := d.invokeObserve(h, args)
 		return serviceReply(v, payload, err)
 	case "Answer":
 		r := &reader{buf: []byte(v.Arguments), depth: 1}
@@ -23886,7 +25456,9 @@ func (d *ChoiceApplicationDispatcher) ExchangeFrame(frame []byte) ([]byte, error
 		if r.pos != len(r.buf) {
 			return serviceReply(v, "", r.refuse("trailing_bytes"))
 		}
-		payload, err := d.invokeAnswer(args)
+		h, done := d.handler(ctx, v)
+		defer done()
+		payload, err := d.invokeAnswer(h, args)
 		return serviceReply(v, payload, err)
 	case "Dismiss":
 		r := &reader{buf: []byte(v.Arguments), depth: 1}
@@ -23899,7 +25471,9 @@ func (d *ChoiceApplicationDispatcher) ExchangeFrame(frame []byte) ([]byte, error
 		if r.pos != len(r.buf) {
 			return serviceReply(v, "", r.refuse("trailing_bytes"))
 		}
-		payload, err := d.invokeDismiss(args)
+		h, done := d.handler(ctx, v)
+		defer done()
+		payload, err := d.invokeDismiss(h, args)
 		return serviceReply(v, payload, err)
 	case "ShareChoice":
 		r := &reader{buf: []byte(v.Arguments), depth: 1}
@@ -23912,7 +25486,9 @@ func (d *ChoiceApplicationDispatcher) ExchangeFrame(frame []byte) ([]byte, error
 		if r.pos != len(r.buf) {
 			return serviceReply(v, "", r.refuse("trailing_bytes"))
 		}
-		payload, err := d.invokeShareChoice(args)
+		h, done := d.handler(ctx, v)
+		defer done()
+		payload, err := d.invokeShareChoice(h, args)
 		return serviceReply(v, payload, err)
 	case "Acknowledge":
 		r := &reader{buf: []byte(v.Arguments), depth: 1}
@@ -23925,13 +25501,15 @@ func (d *ChoiceApplicationDispatcher) ExchangeFrame(frame []byte) ([]byte, error
 		if r.pos != len(r.buf) {
 			return serviceReply(v, "", r.refuse("trailing_bytes"))
 		}
-		payload, err := d.invokeAcknowledge(args)
+		h, done := d.handler(ctx, v)
+		defer done()
+		payload, err := d.invokeAcknowledge(h, args)
 		return serviceReply(v, payload, err)
 	default:
 		return serviceReply(v, "", DispatchError("unknown_method"))
 	}
 }
-func (d *ChoiceApplicationDispatcher) invokeAsk(args *oaChoiceApplicationAskArguments) (payload Raw, err error) {
+func (d *ChoiceApplicationDispatcher) invokeAsk(h ChoiceApplication, args *oaChoiceApplicationAskArguments) (payload Raw, err error) {
 	defer func() {
 		if p := recover(); p != nil {
 			payload = ""
@@ -23939,12 +25517,12 @@ func (d *ChoiceApplicationDispatcher) invokeAsk(args *oaChoiceApplicationAskArgu
 				err = &ServiceError{Code: ServiceErrorCodeInvalidResult}
 			} else {
 				handlerPanic("abstraction.asks/application@2", "Ask", p)
-				err = &ServiceError{Code: ServiceErrorCodeHandlerError, Message: "handler failed"}
+				err = &ServiceError{Code: ServiceErrorCodeInternal, Message: "handler failed"}
 			}
 		}
 	}()
 	var result ChoiceObservation
-	result, err = d.Handler.Ask(args.Request)
+	result, err = h.Ask(args.Request)
 	if err != nil {
 		return
 	}
@@ -23964,7 +25542,7 @@ func (d *ChoiceApplicationDispatcher) invokeAsk(args *oaChoiceApplicationAskArgu
 	}
 	return
 }
-func (d *ChoiceApplicationDispatcher) invokeObserve(args *oaChoiceApplicationObserveArguments) (payload Raw, err error) {
+func (d *ChoiceApplicationDispatcher) invokeObserve(h ChoiceApplication, args *oaChoiceApplicationObserveArguments) (payload Raw, err error) {
 	defer func() {
 		if p := recover(); p != nil {
 			payload = ""
@@ -23972,12 +25550,12 @@ func (d *ChoiceApplicationDispatcher) invokeObserve(args *oaChoiceApplicationObs
 				err = &ServiceError{Code: ServiceErrorCodeInvalidResult}
 			} else {
 				handlerPanic("abstraction.asks/application@2", "Observe", p)
-				err = &ServiceError{Code: ServiceErrorCodeHandlerError, Message: "handler failed"}
+				err = &ServiceError{Code: ServiceErrorCodeInternal, Message: "handler failed"}
 			}
 		}
 	}()
 	var result ChoiceObservation
-	result, err = d.Handler.Observe(args.RequestRef, args.WaitMs)
+	result, err = h.Observe(args.RequestRef, args.WaitMs)
 	if err != nil {
 		return
 	}
@@ -23997,7 +25575,7 @@ func (d *ChoiceApplicationDispatcher) invokeObserve(args *oaChoiceApplicationObs
 	}
 	return
 }
-func (d *ChoiceApplicationDispatcher) invokeAnswer(args *oaChoiceApplicationAnswerArguments) (payload Raw, err error) {
+func (d *ChoiceApplicationDispatcher) invokeAnswer(h ChoiceApplication, args *oaChoiceApplicationAnswerArguments) (payload Raw, err error) {
 	defer func() {
 		if p := recover(); p != nil {
 			payload = ""
@@ -24005,12 +25583,12 @@ func (d *ChoiceApplicationDispatcher) invokeAnswer(args *oaChoiceApplicationAnsw
 				err = &ServiceError{Code: ServiceErrorCodeInvalidResult}
 			} else {
 				handlerPanic("abstraction.asks/application@2", "Answer", p)
-				err = &ServiceError{Code: ServiceErrorCodeHandlerError, Message: "handler failed"}
+				err = &ServiceError{Code: ServiceErrorCodeInternal, Message: "handler failed"}
 			}
 		}
 	}()
 	var result ChoiceDecision
-	result, err = d.Handler.Answer(args.RequestRef, args.Option, args.IfPending)
+	result, err = h.Answer(args.RequestRef, args.Option, args.IfPending)
 	if err != nil {
 		return
 	}
@@ -24030,7 +25608,7 @@ func (d *ChoiceApplicationDispatcher) invokeAnswer(args *oaChoiceApplicationAnsw
 	}
 	return
 }
-func (d *ChoiceApplicationDispatcher) invokeDismiss(args *oaChoiceApplicationDismissArguments) (payload Raw, err error) {
+func (d *ChoiceApplicationDispatcher) invokeDismiss(h ChoiceApplication, args *oaChoiceApplicationDismissArguments) (payload Raw, err error) {
 	defer func() {
 		if p := recover(); p != nil {
 			payload = ""
@@ -24038,12 +25616,12 @@ func (d *ChoiceApplicationDispatcher) invokeDismiss(args *oaChoiceApplicationDis
 				err = &ServiceError{Code: ServiceErrorCodeInvalidResult}
 			} else {
 				handlerPanic("abstraction.asks/application@2", "Dismiss", p)
-				err = &ServiceError{Code: ServiceErrorCodeHandlerError, Message: "handler failed"}
+				err = &ServiceError{Code: ServiceErrorCodeInternal, Message: "handler failed"}
 			}
 		}
 	}()
 	var result ChoiceDecision
-	result, err = d.Handler.Dismiss(args.RequestRef)
+	result, err = h.Dismiss(args.RequestRef)
 	if err != nil {
 		return
 	}
@@ -24063,7 +25641,7 @@ func (d *ChoiceApplicationDispatcher) invokeDismiss(args *oaChoiceApplicationDis
 	}
 	return
 }
-func (d *ChoiceApplicationDispatcher) invokeShareChoice(args *oaChoiceApplicationShareChoiceArguments) (payload Raw, err error) {
+func (d *ChoiceApplicationDispatcher) invokeShareChoice(h ChoiceApplication, args *oaChoiceApplicationShareChoiceArguments) (payload Raw, err error) {
 	defer func() {
 		if p := recover(); p != nil {
 			payload = ""
@@ -24071,12 +25649,12 @@ func (d *ChoiceApplicationDispatcher) invokeShareChoice(args *oaChoiceApplicatio
 				err = &ServiceError{Code: ServiceErrorCodeInvalidResult}
 			} else {
 				handlerPanic("abstraction.asks/application@2", "ShareChoice", p)
-				err = &ServiceError{Code: ServiceErrorCodeHandlerError, Message: "handler failed"}
+				err = &ServiceError{Code: ServiceErrorCodeInternal, Message: "handler failed"}
 			}
 		}
 	}()
 	var result ChoiceObservation
-	result, err = d.Handler.ShareChoice(args.Request, args.AssistantOptions)
+	result, err = h.ShareChoice(args.Request, args.AssistantOptions)
 	if err != nil {
 		return
 	}
@@ -24096,7 +25674,7 @@ func (d *ChoiceApplicationDispatcher) invokeShareChoice(args *oaChoiceApplicatio
 	}
 	return
 }
-func (d *ChoiceApplicationDispatcher) invokeAcknowledge(args *oaChoiceApplicationAcknowledgeArguments) (payload Raw, err error) {
+func (d *ChoiceApplicationDispatcher) invokeAcknowledge(h ChoiceApplication, args *oaChoiceApplicationAcknowledgeArguments) (payload Raw, err error) {
 	defer func() {
 		if p := recover(); p != nil {
 			payload = ""
@@ -24104,12 +25682,12 @@ func (d *ChoiceApplicationDispatcher) invokeAcknowledge(args *oaChoiceApplicatio
 				err = &ServiceError{Code: ServiceErrorCodeInvalidResult}
 			} else {
 				handlerPanic("abstraction.asks/application@2", "Acknowledge", p)
-				err = &ServiceError{Code: ServiceErrorCodeHandlerError, Message: "handler failed"}
+				err = &ServiceError{Code: ServiceErrorCodeInternal, Message: "handler failed"}
 			}
 		}
 	}()
 	var result ChoiceAcknowledgement
-	result, err = d.Handler.Acknowledge(args.RequestRef, args.Answer)
+	result, err = h.Acknowledge(args.RequestRef, args.Answer)
 	if err != nil {
 		return
 	}
@@ -24146,8 +25724,26 @@ func NewQuestionResponderClient(t QuestionResponderTransport) *QuestionResponder
 	return &QuestionResponderClient{transport: t}
 }
 
-type QuestionResponderDispatcher struct{ Handler QuestionResponder }
+type QuestionResponderDispatcher struct {
+	Handler QuestionResponder
+	// HandlerFor, when set, makes the handler of each call, under a context that
+	// ends when the caller's connection closes or its timeout_ms runs out
+	// (CallContext). It answers in place of Handler.
+	HandlerFor func(ctx context.Context) QuestionResponder
+}
 
+func (d *QuestionResponderDispatcher) handler(ctx context.Context, v *oaServiceFrame) (QuestionResponder, context.CancelFunc) {
+	if d.HandlerFor == nil {
+		return d.Handler, func() {}
+	}
+	ctx, cancel := callContext(ctx, v)
+	return d.HandlerFor(ctx), cancel
+}
+
+// WithContext returns a client that sends each call under ctx.
+func (c *QuestionResponderClient) WithContext(ctx context.Context) *QuestionResponderClient {
+	return &QuestionResponderClient{transport: withContext(c.transport, ctx)}
+}
 func (d *QuestionResponderDispatcher) RemoteMethodProfile(contract, method string) (string, bool) {
 	if contract == "abstraction.facade/endpoint@1" && method == "Describe" {
 		return "see", true
@@ -24189,7 +25785,7 @@ func (c *QuestionResponderClient) ListAnswerable(cursor string, limit int64) (re
 		return
 	}
 	var response []byte
-	response, err = c.transport.ExchangeFrame(frame)
+	response, err = exchangeTimed(c.transport, frame, v)
 	if err != nil {
 		return
 	}
@@ -24231,7 +25827,7 @@ func (c *QuestionResponderClient) Answer(id, option string) (result ResponderDec
 		return
 	}
 	var response []byte
-	response, err = c.transport.ExchangeFrame(frame)
+	response, err = exchangeTimed(c.transport, frame, v)
 	if err != nil {
 		return
 	}
@@ -24273,7 +25869,7 @@ func (c *QuestionResponderClient) ListChoices(cursor string, limit int64) (resul
 		return
 	}
 	var response []byte
-	response, err = c.transport.ExchangeFrame(frame)
+	response, err = exchangeTimed(c.transport, frame, v)
 	if err != nil {
 		return
 	}
@@ -24315,7 +25911,7 @@ func (c *QuestionResponderClient) RequestAnswering() (result oaImported3, err er
 		return
 	}
 	var response []byte
-	response, err = c.transport.ExchangeFrame(frame)
+	response, err = exchangeTimed(c.transport, frame, v)
 	if err != nil {
 		return
 	}
@@ -24357,7 +25953,7 @@ func (c *QuestionResponderClient) AnswerChoice(id, option string) (result Choice
 		return
 	}
 	var response []byte
-	response, err = c.transport.ExchangeFrame(frame)
+	response, err = exchangeTimed(c.transport, frame, v)
 	if err != nil {
 		return
 	}
@@ -24436,7 +26032,16 @@ func (d *QuestionResponderDispatcher) WriteFrame(frame []byte) error {
 		return DispatchError("unknown_method")
 	}
 }
+
+// ExchangeFrame answers one request frame outside any transport call.
 func (d *QuestionResponderDispatcher) ExchangeFrame(frame []byte) ([]byte, error) {
+	return d.ExchangeFrameContext(context.Background(), frame)
+}
+
+// ExchangeFrameContext answers one request frame. ctx is the transport's call
+// context, which ends when the caller's connection closes; HandlerFor's handler
+// runs under it, ending also at the caller's timeout_ms.
+func (d *QuestionResponderDispatcher) ExchangeFrameContext(ctx context.Context, frame []byte) ([]byte, error) {
 	v, err := servicePayload(frame)
 	if err != nil {
 		return nil, err
@@ -24462,7 +26067,9 @@ func (d *QuestionResponderDispatcher) ExchangeFrame(frame []byte) ([]byte, error
 		if r.pos != len(r.buf) {
 			return serviceReply(v, "", r.refuse("trailing_bytes"))
 		}
-		payload, err := d.invokeListAnswerable(args)
+		h, done := d.handler(ctx, v)
+		defer done()
+		payload, err := d.invokeListAnswerable(h, args)
 		return serviceReply(v, payload, err)
 	case "Answer":
 		r := &reader{buf: []byte(v.Arguments), depth: 1}
@@ -24475,7 +26082,9 @@ func (d *QuestionResponderDispatcher) ExchangeFrame(frame []byte) ([]byte, error
 		if r.pos != len(r.buf) {
 			return serviceReply(v, "", r.refuse("trailing_bytes"))
 		}
-		payload, err := d.invokeAnswer(args)
+		h, done := d.handler(ctx, v)
+		defer done()
+		payload, err := d.invokeAnswer(h, args)
 		return serviceReply(v, payload, err)
 	case "ListChoices":
 		r := &reader{buf: []byte(v.Arguments), depth: 1}
@@ -24488,7 +26097,9 @@ func (d *QuestionResponderDispatcher) ExchangeFrame(frame []byte) ([]byte, error
 		if r.pos != len(r.buf) {
 			return serviceReply(v, "", r.refuse("trailing_bytes"))
 		}
-		payload, err := d.invokeListChoices(args)
+		h, done := d.handler(ctx, v)
+		defer done()
+		payload, err := d.invokeListChoices(h, args)
 		return serviceReply(v, payload, err)
 	case "RequestAnswering":
 		r := &reader{buf: []byte(v.Arguments), depth: 1}
@@ -24501,7 +26112,9 @@ func (d *QuestionResponderDispatcher) ExchangeFrame(frame []byte) ([]byte, error
 		if r.pos != len(r.buf) {
 			return serviceReply(v, "", r.refuse("trailing_bytes"))
 		}
-		payload, err := d.invokeRequestAnswering(args)
+		h, done := d.handler(ctx, v)
+		defer done()
+		payload, err := d.invokeRequestAnswering(h, args)
 		return serviceReply(v, payload, err)
 	case "AnswerChoice":
 		r := &reader{buf: []byte(v.Arguments), depth: 1}
@@ -24514,13 +26127,15 @@ func (d *QuestionResponderDispatcher) ExchangeFrame(frame []byte) ([]byte, error
 		if r.pos != len(r.buf) {
 			return serviceReply(v, "", r.refuse("trailing_bytes"))
 		}
-		payload, err := d.invokeAnswerChoice(args)
+		h, done := d.handler(ctx, v)
+		defer done()
+		payload, err := d.invokeAnswerChoice(h, args)
 		return serviceReply(v, payload, err)
 	default:
 		return serviceReply(v, "", DispatchError("unknown_method"))
 	}
 }
-func (d *QuestionResponderDispatcher) invokeListAnswerable(args *oaQuestionResponderListAnswerableArguments) (payload Raw, err error) {
+func (d *QuestionResponderDispatcher) invokeListAnswerable(h QuestionResponder, args *oaQuestionResponderListAnswerableArguments) (payload Raw, err error) {
 	defer func() {
 		if p := recover(); p != nil {
 			payload = ""
@@ -24528,12 +26143,12 @@ func (d *QuestionResponderDispatcher) invokeListAnswerable(args *oaQuestionRespo
 				err = &ServiceError{Code: ServiceErrorCodeInvalidResult}
 			} else {
 				handlerPanic("abstraction.asks/responder@1", "ListAnswerable", p)
-				err = &ServiceError{Code: ServiceErrorCodeHandlerError, Message: "handler failed"}
+				err = &ServiceError{Code: ServiceErrorCodeInternal, Message: "handler failed"}
 			}
 		}
 	}()
 	var result OperatorPage
-	result, err = d.Handler.ListAnswerable(args.Cursor, args.Limit)
+	result, err = h.ListAnswerable(args.Cursor, args.Limit)
 	if err != nil {
 		return
 	}
@@ -24553,7 +26168,7 @@ func (d *QuestionResponderDispatcher) invokeListAnswerable(args *oaQuestionRespo
 	}
 	return
 }
-func (d *QuestionResponderDispatcher) invokeAnswer(args *oaQuestionResponderAnswerArguments) (payload Raw, err error) {
+func (d *QuestionResponderDispatcher) invokeAnswer(h QuestionResponder, args *oaQuestionResponderAnswerArguments) (payload Raw, err error) {
 	defer func() {
 		if p := recover(); p != nil {
 			payload = ""
@@ -24561,12 +26176,12 @@ func (d *QuestionResponderDispatcher) invokeAnswer(args *oaQuestionResponderAnsw
 				err = &ServiceError{Code: ServiceErrorCodeInvalidResult}
 			} else {
 				handlerPanic("abstraction.asks/responder@1", "Answer", p)
-				err = &ServiceError{Code: ServiceErrorCodeHandlerError, Message: "handler failed"}
+				err = &ServiceError{Code: ServiceErrorCodeInternal, Message: "handler failed"}
 			}
 		}
 	}()
 	var result ResponderDecision
-	result, err = d.Handler.Answer(args.ID, args.Option)
+	result, err = h.Answer(args.ID, args.Option)
 	if err != nil {
 		return
 	}
@@ -24586,7 +26201,7 @@ func (d *QuestionResponderDispatcher) invokeAnswer(args *oaQuestionResponderAnsw
 	}
 	return
 }
-func (d *QuestionResponderDispatcher) invokeListChoices(args *oaQuestionResponderListChoicesArguments) (payload Raw, err error) {
+func (d *QuestionResponderDispatcher) invokeListChoices(h QuestionResponder, args *oaQuestionResponderListChoicesArguments) (payload Raw, err error) {
 	defer func() {
 		if p := recover(); p != nil {
 			payload = ""
@@ -24594,12 +26209,12 @@ func (d *QuestionResponderDispatcher) invokeListChoices(args *oaQuestionResponde
 				err = &ServiceError{Code: ServiceErrorCodeInvalidResult}
 			} else {
 				handlerPanic("abstraction.asks/responder@1", "ListChoices", p)
-				err = &ServiceError{Code: ServiceErrorCodeHandlerError, Message: "handler failed"}
+				err = &ServiceError{Code: ServiceErrorCodeInternal, Message: "handler failed"}
 			}
 		}
 	}()
 	var result AnswerableChoicePage
-	result, err = d.Handler.ListChoices(args.Cursor, args.Limit)
+	result, err = h.ListChoices(args.Cursor, args.Limit)
 	if err != nil {
 		return
 	}
@@ -24619,7 +26234,7 @@ func (d *QuestionResponderDispatcher) invokeListChoices(args *oaQuestionResponde
 	}
 	return
 }
-func (d *QuestionResponderDispatcher) invokeRequestAnswering(args *oaQuestionResponderRequestAnsweringArguments) (payload Raw, err error) {
+func (d *QuestionResponderDispatcher) invokeRequestAnswering(h QuestionResponder, args *oaQuestionResponderRequestAnsweringArguments) (payload Raw, err error) {
 	defer func() {
 		if p := recover(); p != nil {
 			payload = ""
@@ -24627,12 +26242,12 @@ func (d *QuestionResponderDispatcher) invokeRequestAnswering(args *oaQuestionRes
 				err = &ServiceError{Code: ServiceErrorCodeInvalidResult}
 			} else {
 				handlerPanic("abstraction.asks/responder@1", "RequestAnswering", p)
-				err = &ServiceError{Code: ServiceErrorCodeHandlerError, Message: "handler failed"}
+				err = &ServiceError{Code: ServiceErrorCodeInternal, Message: "handler failed"}
 			}
 		}
 	}()
 	var result oaImported3
-	result, err = d.Handler.RequestAnswering()
+	result, err = h.RequestAnswering()
 	if err != nil {
 		return
 	}
@@ -24652,7 +26267,7 @@ func (d *QuestionResponderDispatcher) invokeRequestAnswering(args *oaQuestionRes
 	}
 	return
 }
-func (d *QuestionResponderDispatcher) invokeAnswerChoice(args *oaQuestionResponderAnswerChoiceArguments) (payload Raw, err error) {
+func (d *QuestionResponderDispatcher) invokeAnswerChoice(h QuestionResponder, args *oaQuestionResponderAnswerChoiceArguments) (payload Raw, err error) {
 	defer func() {
 		if p := recover(); p != nil {
 			payload = ""
@@ -24660,12 +26275,12 @@ func (d *QuestionResponderDispatcher) invokeAnswerChoice(args *oaQuestionRespond
 				err = &ServiceError{Code: ServiceErrorCodeInvalidResult}
 			} else {
 				handlerPanic("abstraction.asks/responder@1", "AnswerChoice", p)
-				err = &ServiceError{Code: ServiceErrorCodeHandlerError, Message: "handler failed"}
+				err = &ServiceError{Code: ServiceErrorCodeInternal, Message: "handler failed"}
 			}
 		}
 	}()
 	var result ChoiceDecision
-	result, err = d.Handler.AnswerChoice(args.ID, args.Option)
+	result, err = h.AnswerChoice(args.ID, args.Option)
 	if err != nil {
 		return
 	}
@@ -24702,8 +26317,26 @@ func NewPermissionApplicationClient(t PermissionApplicationTransport) *Permissio
 	return &PermissionApplicationClient{transport: t}
 }
 
-type PermissionApplicationDispatcher struct{ Handler PermissionApplication }
+type PermissionApplicationDispatcher struct {
+	Handler PermissionApplication
+	// HandlerFor, when set, makes the handler of each call, under a context that
+	// ends when the caller's connection closes or its timeout_ms runs out
+	// (CallContext). It answers in place of Handler.
+	HandlerFor func(ctx context.Context) PermissionApplication
+}
 
+func (d *PermissionApplicationDispatcher) handler(ctx context.Context, v *oaServiceFrame) (PermissionApplication, context.CancelFunc) {
+	if d.HandlerFor == nil {
+		return d.Handler, func() {}
+	}
+	ctx, cancel := callContext(ctx, v)
+	return d.HandlerFor(ctx), cancel
+}
+
+// WithContext returns a client that sends each call under ctx.
+func (c *PermissionApplicationClient) WithContext(ctx context.Context) *PermissionApplicationClient {
+	return &PermissionApplicationClient{transport: withContext(c.transport, ctx)}
+}
 func (d *PermissionApplicationDispatcher) RemoteMethodProfile(contract, method string) (string, bool) {
 	if contract == "abstraction.facade/endpoint@1" && method == "Describe" {
 		return "see", true
@@ -24741,7 +26374,7 @@ func (c *PermissionApplicationClient) Request(request PermissionIntent) (result 
 		return
 	}
 	var response []byte
-	response, err = c.transport.ExchangeFrame(frame)
+	response, err = exchangeTimed(c.transport, frame, v)
 	if err != nil {
 		return
 	}
@@ -24787,7 +26420,7 @@ func (c *PermissionApplicationClient) Observe(requestKey string, waitMs int64) (
 		return
 	}
 	var response []byte
-	response, err = c.transport.ExchangeFrame(frame)
+	response, err = exchangeTimed(c.transport, frame, v)
 	if err != nil {
 		return
 	}
@@ -24833,7 +26466,7 @@ func (c *PermissionApplicationClient) ObserveQuestion(id string, waitMs int64) (
 		return
 	}
 	var response []byte
-	response, err = c.transport.ExchangeFrame(frame)
+	response, err = exchangeTimed(c.transport, frame, v)
 	if err != nil {
 		return
 	}
@@ -24910,7 +26543,16 @@ func (d *PermissionApplicationDispatcher) WriteFrame(frame []byte) error {
 		return DispatchError("unknown_method")
 	}
 }
+
+// ExchangeFrame answers one request frame outside any transport call.
 func (d *PermissionApplicationDispatcher) ExchangeFrame(frame []byte) ([]byte, error) {
+	return d.ExchangeFrameContext(context.Background(), frame)
+}
+
+// ExchangeFrameContext answers one request frame. ctx is the transport's call
+// context, which ends when the caller's connection closes; HandlerFor's handler
+// runs under it, ending also at the caller's timeout_ms.
+func (d *PermissionApplicationDispatcher) ExchangeFrameContext(ctx context.Context, frame []byte) ([]byte, error) {
 	v, err := servicePayload(frame)
 	if err != nil {
 		return nil, err
@@ -24936,7 +26578,9 @@ func (d *PermissionApplicationDispatcher) ExchangeFrame(frame []byte) ([]byte, e
 		if r.pos != len(r.buf) {
 			return serviceReply(v, "", r.refuse("trailing_bytes"))
 		}
-		payload, err := d.invokeRequest(args)
+		h, done := d.handler(ctx, v)
+		defer done()
+		payload, err := d.invokeRequest(h, args)
 		return serviceReply(v, payload, err)
 	case "Observe":
 		r := &reader{buf: []byte(v.Arguments), depth: 1}
@@ -24949,7 +26593,9 @@ func (d *PermissionApplicationDispatcher) ExchangeFrame(frame []byte) ([]byte, e
 		if r.pos != len(r.buf) {
 			return serviceReply(v, "", r.refuse("trailing_bytes"))
 		}
-		payload, err := d.invokeObserve(args)
+		h, done := d.handler(ctx, v)
+		defer done()
+		payload, err := d.invokeObserve(h, args)
 		return serviceReply(v, payload, err)
 	case "ObserveQuestion":
 		r := &reader{buf: []byte(v.Arguments), depth: 1}
@@ -24962,13 +26608,15 @@ func (d *PermissionApplicationDispatcher) ExchangeFrame(frame []byte) ([]byte, e
 		if r.pos != len(r.buf) {
 			return serviceReply(v, "", r.refuse("trailing_bytes"))
 		}
-		payload, err := d.invokeObserveQuestion(args)
+		h, done := d.handler(ctx, v)
+		defer done()
+		payload, err := d.invokeObserveQuestion(h, args)
 		return serviceReply(v, payload, err)
 	default:
 		return serviceReply(v, "", DispatchError("unknown_method"))
 	}
 }
-func (d *PermissionApplicationDispatcher) invokeRequest(args *oaPermissionApplicationRequestArguments) (payload Raw, err error) {
+func (d *PermissionApplicationDispatcher) invokeRequest(h PermissionApplication, args *oaPermissionApplicationRequestArguments) (payload Raw, err error) {
 	defer func() {
 		if p := recover(); p != nil {
 			payload = ""
@@ -24976,12 +26624,12 @@ func (d *PermissionApplicationDispatcher) invokeRequest(args *oaPermissionApplic
 				err = &ServiceError{Code: ServiceErrorCodeInvalidResult}
 			} else {
 				handlerPanic("abstraction.asks/permission@1", "Request", p)
-				err = &ServiceError{Code: ServiceErrorCodeHandlerError, Message: "handler failed"}
+				err = &ServiceError{Code: ServiceErrorCodeInternal, Message: "handler failed"}
 			}
 		}
 	}()
 	var result PermissionObservation
-	result, err = d.Handler.Request(args.Request)
+	result, err = h.Request(args.Request)
 	if err != nil {
 		return
 	}
@@ -25005,7 +26653,7 @@ func (d *PermissionApplicationDispatcher) invokeRequest(args *oaPermissionApplic
 	}
 	return
 }
-func (d *PermissionApplicationDispatcher) invokeObserve(args *oaPermissionApplicationObserveArguments) (payload Raw, err error) {
+func (d *PermissionApplicationDispatcher) invokeObserve(h PermissionApplication, args *oaPermissionApplicationObserveArguments) (payload Raw, err error) {
 	defer func() {
 		if p := recover(); p != nil {
 			payload = ""
@@ -25013,12 +26661,12 @@ func (d *PermissionApplicationDispatcher) invokeObserve(args *oaPermissionApplic
 				err = &ServiceError{Code: ServiceErrorCodeInvalidResult}
 			} else {
 				handlerPanic("abstraction.asks/permission@1", "Observe", p)
-				err = &ServiceError{Code: ServiceErrorCodeHandlerError, Message: "handler failed"}
+				err = &ServiceError{Code: ServiceErrorCodeInternal, Message: "handler failed"}
 			}
 		}
 	}()
 	var result PermissionObservation
-	result, err = d.Handler.Observe(args.RequestKey, args.WaitMs)
+	result, err = h.Observe(args.RequestKey, args.WaitMs)
 	if err != nil {
 		return
 	}
@@ -25042,7 +26690,7 @@ func (d *PermissionApplicationDispatcher) invokeObserve(args *oaPermissionApplic
 	}
 	return
 }
-func (d *PermissionApplicationDispatcher) invokeObserveQuestion(args *oaPermissionApplicationObserveQuestionArguments) (payload Raw, err error) {
+func (d *PermissionApplicationDispatcher) invokeObserveQuestion(h PermissionApplication, args *oaPermissionApplicationObserveQuestionArguments) (payload Raw, err error) {
 	defer func() {
 		if p := recover(); p != nil {
 			payload = ""
@@ -25050,12 +26698,12 @@ func (d *PermissionApplicationDispatcher) invokeObserveQuestion(args *oaPermissi
 				err = &ServiceError{Code: ServiceErrorCodeInvalidResult}
 			} else {
 				handlerPanic("abstraction.asks/permission@1", "ObserveQuestion", p)
-				err = &ServiceError{Code: ServiceErrorCodeHandlerError, Message: "handler failed"}
+				err = &ServiceError{Code: ServiceErrorCodeInternal, Message: "handler failed"}
 			}
 		}
 	}()
 	var result PendingQuestion
-	result, err = d.Handler.ObserveQuestion(args.ID, args.WaitMs)
+	result, err = h.ObserveQuestion(args.ID, args.WaitMs)
 	if err != nil {
 		return
 	}
@@ -25090,8 +26738,26 @@ func NewPermissionOperatorClient(t PermissionOperatorTransport) *PermissionOpera
 	return &PermissionOperatorClient{transport: t}
 }
 
-type PermissionOperatorDispatcher struct{ Handler PermissionOperator }
+type PermissionOperatorDispatcher struct {
+	Handler PermissionOperator
+	// HandlerFor, when set, makes the handler of each call, under a context that
+	// ends when the caller's connection closes or its timeout_ms runs out
+	// (CallContext). It answers in place of Handler.
+	HandlerFor func(ctx context.Context) PermissionOperator
+}
 
+func (d *PermissionOperatorDispatcher) handler(ctx context.Context, v *oaServiceFrame) (PermissionOperator, context.CancelFunc) {
+	if d.HandlerFor == nil {
+		return d.Handler, func() {}
+	}
+	ctx, cancel := callContext(ctx, v)
+	return d.HandlerFor(ctx), cancel
+}
+
+// WithContext returns a client that sends each call under ctx.
+func (c *PermissionOperatorClient) WithContext(ctx context.Context) *PermissionOperatorClient {
+	return &PermissionOperatorClient{transport: withContext(c.transport, ctx)}
+}
 func (d *PermissionOperatorDispatcher) RemoteMethodProfile(contract, method string) (string, bool) {
 	if contract == "abstraction.facade/endpoint@1" && method == "Describe" {
 		return "see", true
@@ -25129,7 +26795,7 @@ func (c *PermissionOperatorClient) ListPermissions(cursor string, limit int64) (
 		return
 	}
 	var response []byte
-	response, err = c.transport.ExchangeFrame(frame)
+	response, err = exchangeTimed(c.transport, frame, v)
 	if err != nil {
 		return
 	}
@@ -25171,7 +26837,7 @@ func (c *PermissionOperatorClient) ReadPermissionDetails(id string) (result Type
 		return
 	}
 	var response []byte
-	response, err = c.transport.ExchangeFrame(frame)
+	response, err = exchangeTimed(c.transport, frame, v)
 	if err != nil {
 		return
 	}
@@ -25213,7 +26879,7 @@ func (c *PermissionOperatorClient) AnswerPermissionIfPending(id, option string) 
 		return
 	}
 	var response []byte
-	response, err = c.transport.ExchangeFrame(frame)
+	response, err = exchangeTimed(c.transport, frame, v)
 	if err != nil {
 		return
 	}
@@ -25290,7 +26956,16 @@ func (d *PermissionOperatorDispatcher) WriteFrame(frame []byte) error {
 		return DispatchError("unknown_method")
 	}
 }
+
+// ExchangeFrame answers one request frame outside any transport call.
 func (d *PermissionOperatorDispatcher) ExchangeFrame(frame []byte) ([]byte, error) {
+	return d.ExchangeFrameContext(context.Background(), frame)
+}
+
+// ExchangeFrameContext answers one request frame. ctx is the transport's call
+// context, which ends when the caller's connection closes; HandlerFor's handler
+// runs under it, ending also at the caller's timeout_ms.
+func (d *PermissionOperatorDispatcher) ExchangeFrameContext(ctx context.Context, frame []byte) ([]byte, error) {
 	v, err := servicePayload(frame)
 	if err != nil {
 		return nil, err
@@ -25316,7 +26991,9 @@ func (d *PermissionOperatorDispatcher) ExchangeFrame(frame []byte) ([]byte, erro
 		if r.pos != len(r.buf) {
 			return serviceReply(v, "", r.refuse("trailing_bytes"))
 		}
-		payload, err := d.invokeListPermissions(args)
+		h, done := d.handler(ctx, v)
+		defer done()
+		payload, err := d.invokeListPermissions(h, args)
 		return serviceReply(v, payload, err)
 	case "ReadPermissionDetails":
 		r := &reader{buf: []byte(v.Arguments), depth: 1}
@@ -25329,7 +27006,9 @@ func (d *PermissionOperatorDispatcher) ExchangeFrame(frame []byte) ([]byte, erro
 		if r.pos != len(r.buf) {
 			return serviceReply(v, "", r.refuse("trailing_bytes"))
 		}
-		payload, err := d.invokeReadPermissionDetails(args)
+		h, done := d.handler(ctx, v)
+		defer done()
+		payload, err := d.invokeReadPermissionDetails(h, args)
 		return serviceReply(v, payload, err)
 	case "AnswerPermissionIfPending":
 		r := &reader{buf: []byte(v.Arguments), depth: 1}
@@ -25342,13 +27021,15 @@ func (d *PermissionOperatorDispatcher) ExchangeFrame(frame []byte) ([]byte, erro
 		if r.pos != len(r.buf) {
 			return serviceReply(v, "", r.refuse("trailing_bytes"))
 		}
-		payload, err := d.invokeAnswerPermissionIfPending(args)
+		h, done := d.handler(ctx, v)
+		defer done()
+		payload, err := d.invokeAnswerPermissionIfPending(h, args)
 		return serviceReply(v, payload, err)
 	default:
 		return serviceReply(v, "", DispatchError("unknown_method"))
 	}
 }
-func (d *PermissionOperatorDispatcher) invokeListPermissions(args *oaPermissionOperatorListPermissionsArguments) (payload Raw, err error) {
+func (d *PermissionOperatorDispatcher) invokeListPermissions(h PermissionOperator, args *oaPermissionOperatorListPermissionsArguments) (payload Raw, err error) {
 	defer func() {
 		if p := recover(); p != nil {
 			payload = ""
@@ -25356,12 +27037,12 @@ func (d *PermissionOperatorDispatcher) invokeListPermissions(args *oaPermissionO
 				err = &ServiceError{Code: ServiceErrorCodeInvalidResult}
 			} else {
 				handlerPanic("abstraction.asks/permission-operator@1", "ListPermissions", p)
-				err = &ServiceError{Code: ServiceErrorCodeHandlerError, Message: "handler failed"}
+				err = &ServiceError{Code: ServiceErrorCodeInternal, Message: "handler failed"}
 			}
 		}
 	}()
 	var result OperatorPage
-	result, err = d.Handler.ListPermissions(args.Cursor, args.Limit)
+	result, err = h.ListPermissions(args.Cursor, args.Limit)
 	if err != nil {
 		return
 	}
@@ -25381,7 +27062,7 @@ func (d *PermissionOperatorDispatcher) invokeListPermissions(args *oaPermissionO
 	}
 	return
 }
-func (d *PermissionOperatorDispatcher) invokeReadPermissionDetails(args *oaPermissionOperatorReadPermissionDetailsArguments) (payload Raw, err error) {
+func (d *PermissionOperatorDispatcher) invokeReadPermissionDetails(h PermissionOperator, args *oaPermissionOperatorReadPermissionDetailsArguments) (payload Raw, err error) {
 	defer func() {
 		if p := recover(); p != nil {
 			payload = ""
@@ -25389,12 +27070,12 @@ func (d *PermissionOperatorDispatcher) invokeReadPermissionDetails(args *oaPermi
 				err = &ServiceError{Code: ServiceErrorCodeInvalidResult}
 			} else {
 				handlerPanic("abstraction.asks/permission-operator@1", "ReadPermissionDetails", p)
-				err = &ServiceError{Code: ServiceErrorCodeHandlerError, Message: "handler failed"}
+				err = &ServiceError{Code: ServiceErrorCodeInternal, Message: "handler failed"}
 			}
 		}
 	}()
 	var result TypedPermissionDetails
-	result, err = d.Handler.ReadPermissionDetails(args.ID)
+	result, err = h.ReadPermissionDetails(args.ID)
 	if err != nil {
 		return
 	}
@@ -25414,7 +27095,7 @@ func (d *PermissionOperatorDispatcher) invokeReadPermissionDetails(args *oaPermi
 	}
 	return
 }
-func (d *PermissionOperatorDispatcher) invokeAnswerPermissionIfPending(args *oaPermissionOperatorAnswerPermissionIfPendingArguments) (payload Raw, err error) {
+func (d *PermissionOperatorDispatcher) invokeAnswerPermissionIfPending(h PermissionOperator, args *oaPermissionOperatorAnswerPermissionIfPendingArguments) (payload Raw, err error) {
 	defer func() {
 		if p := recover(); p != nil {
 			payload = ""
@@ -25422,12 +27103,12 @@ func (d *PermissionOperatorDispatcher) invokeAnswerPermissionIfPending(args *oaP
 				err = &ServiceError{Code: ServiceErrorCodeInvalidResult}
 			} else {
 				handlerPanic("abstraction.asks/permission-operator@1", "AnswerPermissionIfPending", p)
-				err = &ServiceError{Code: ServiceErrorCodeHandlerError, Message: "handler failed"}
+				err = &ServiceError{Code: ServiceErrorCodeInternal, Message: "handler failed"}
 			}
 		}
 	}()
 	var result OperatorDecision
-	result, err = d.Handler.AnswerPermissionIfPending(args.ID, args.Option)
+	result, err = h.AnswerPermissionIfPending(args.ID, args.Option)
 	if err != nil {
 		return
 	}
@@ -25465,8 +27146,26 @@ func NewNotificationApplicationClient(t NotificationApplicationTransport) *Notif
 	return &NotificationApplicationClient{transport: t}
 }
 
-type NotificationApplicationDispatcher struct{ Handler NotificationApplication }
+type NotificationApplicationDispatcher struct {
+	Handler NotificationApplication
+	// HandlerFor, when set, makes the handler of each call, under a context that
+	// ends when the caller's connection closes or its timeout_ms runs out
+	// (CallContext). It answers in place of Handler.
+	HandlerFor func(ctx context.Context) NotificationApplication
+}
 
+func (d *NotificationApplicationDispatcher) handler(ctx context.Context, v *oaServiceFrame) (NotificationApplication, context.CancelFunc) {
+	if d.HandlerFor == nil {
+		return d.Handler, func() {}
+	}
+	ctx, cancel := callContext(ctx, v)
+	return d.HandlerFor(ctx), cancel
+}
+
+// WithContext returns a client that sends each call under ctx.
+func (c *NotificationApplicationClient) WithContext(ctx context.Context) *NotificationApplicationClient {
+	return &NotificationApplicationClient{transport: withContext(c.transport, ctx)}
+}
 func (d *NotificationApplicationDispatcher) RemoteMethodProfile(contract, method string) (string, bool) {
 	if contract == "abstraction.facade/endpoint@1" && method == "Describe" {
 		return "see", true
@@ -25506,7 +27205,7 @@ func (c *NotificationApplicationClient) Post(request NotificationRequest) (resul
 		return
 	}
 	var response []byte
-	response, err = c.transport.ExchangeFrame(frame)
+	response, err = exchangeTimed(c.transport, frame, v)
 	if err != nil {
 		return
 	}
@@ -25548,7 +27247,7 @@ func (c *NotificationApplicationClient) Observe(requestRef RequestRef, waitMs in
 		return
 	}
 	var response []byte
-	response, err = c.transport.ExchangeFrame(frame)
+	response, err = exchangeTimed(c.transport, frame, v)
 	if err != nil {
 		return
 	}
@@ -25590,7 +27289,7 @@ func (c *NotificationApplicationClient) Withdraw(requestRef RequestRef) (result 
 		return
 	}
 	var response []byte
-	response, err = c.transport.ExchangeFrame(frame)
+	response, err = exchangeTimed(c.transport, frame, v)
 	if err != nil {
 		return
 	}
@@ -25632,7 +27331,7 @@ func (c *NotificationApplicationClient) Acknowledge(requestRef RequestRef, resul
 		return
 	}
 	var response []byte
-	response, err = c.transport.ExchangeFrame(frame)
+	response, err = exchangeTimed(c.transport, frame, v)
 	if err != nil {
 		return
 	}
@@ -25711,7 +27410,16 @@ func (d *NotificationApplicationDispatcher) WriteFrame(frame []byte) error {
 		return DispatchError("unknown_method")
 	}
 }
+
+// ExchangeFrame answers one request frame outside any transport call.
 func (d *NotificationApplicationDispatcher) ExchangeFrame(frame []byte) ([]byte, error) {
+	return d.ExchangeFrameContext(context.Background(), frame)
+}
+
+// ExchangeFrameContext answers one request frame. ctx is the transport's call
+// context, which ends when the caller's connection closes; HandlerFor's handler
+// runs under it, ending also at the caller's timeout_ms.
+func (d *NotificationApplicationDispatcher) ExchangeFrameContext(ctx context.Context, frame []byte) ([]byte, error) {
 	v, err := servicePayload(frame)
 	if err != nil {
 		return nil, err
@@ -25737,7 +27445,9 @@ func (d *NotificationApplicationDispatcher) ExchangeFrame(frame []byte) ([]byte,
 		if r.pos != len(r.buf) {
 			return serviceReply(v, "", r.refuse("trailing_bytes"))
 		}
-		payload, err := d.invokePost(args)
+		h, done := d.handler(ctx, v)
+		defer done()
+		payload, err := d.invokePost(h, args)
 		return serviceReply(v, payload, err)
 	case "Observe":
 		r := &reader{buf: []byte(v.Arguments), depth: 1}
@@ -25750,7 +27460,9 @@ func (d *NotificationApplicationDispatcher) ExchangeFrame(frame []byte) ([]byte,
 		if r.pos != len(r.buf) {
 			return serviceReply(v, "", r.refuse("trailing_bytes"))
 		}
-		payload, err := d.invokeObserve(args)
+		h, done := d.handler(ctx, v)
+		defer done()
+		payload, err := d.invokeObserve(h, args)
 		return serviceReply(v, payload, err)
 	case "Withdraw":
 		r := &reader{buf: []byte(v.Arguments), depth: 1}
@@ -25763,7 +27475,9 @@ func (d *NotificationApplicationDispatcher) ExchangeFrame(frame []byte) ([]byte,
 		if r.pos != len(r.buf) {
 			return serviceReply(v, "", r.refuse("trailing_bytes"))
 		}
-		payload, err := d.invokeWithdraw(args)
+		h, done := d.handler(ctx, v)
+		defer done()
+		payload, err := d.invokeWithdraw(h, args)
 		return serviceReply(v, payload, err)
 	case "Acknowledge":
 		r := &reader{buf: []byte(v.Arguments), depth: 1}
@@ -25776,13 +27490,15 @@ func (d *NotificationApplicationDispatcher) ExchangeFrame(frame []byte) ([]byte,
 		if r.pos != len(r.buf) {
 			return serviceReply(v, "", r.refuse("trailing_bytes"))
 		}
-		payload, err := d.invokeAcknowledge(args)
+		h, done := d.handler(ctx, v)
+		defer done()
+		payload, err := d.invokeAcknowledge(h, args)
 		return serviceReply(v, payload, err)
 	default:
 		return serviceReply(v, "", DispatchError("unknown_method"))
 	}
 }
-func (d *NotificationApplicationDispatcher) invokePost(args *oaNotificationApplicationPostArguments) (payload Raw, err error) {
+func (d *NotificationApplicationDispatcher) invokePost(h NotificationApplication, args *oaNotificationApplicationPostArguments) (payload Raw, err error) {
 	defer func() {
 		if p := recover(); p != nil {
 			payload = ""
@@ -25790,12 +27506,12 @@ func (d *NotificationApplicationDispatcher) invokePost(args *oaNotificationAppli
 				err = &ServiceError{Code: ServiceErrorCodeInvalidResult}
 			} else {
 				handlerPanic("abstraction.asks/notification@1", "Post", p)
-				err = &ServiceError{Code: ServiceErrorCodeHandlerError, Message: "handler failed"}
+				err = &ServiceError{Code: ServiceErrorCodeInternal, Message: "handler failed"}
 			}
 		}
 	}()
 	var result NotificationObservation
-	result, err = d.Handler.Post(args.Request)
+	result, err = h.Post(args.Request)
 	if err != nil {
 		return
 	}
@@ -25815,7 +27531,7 @@ func (d *NotificationApplicationDispatcher) invokePost(args *oaNotificationAppli
 	}
 	return
 }
-func (d *NotificationApplicationDispatcher) invokeObserve(args *oaNotificationApplicationObserveArguments) (payload Raw, err error) {
+func (d *NotificationApplicationDispatcher) invokeObserve(h NotificationApplication, args *oaNotificationApplicationObserveArguments) (payload Raw, err error) {
 	defer func() {
 		if p := recover(); p != nil {
 			payload = ""
@@ -25823,12 +27539,12 @@ func (d *NotificationApplicationDispatcher) invokeObserve(args *oaNotificationAp
 				err = &ServiceError{Code: ServiceErrorCodeInvalidResult}
 			} else {
 				handlerPanic("abstraction.asks/notification@1", "Observe", p)
-				err = &ServiceError{Code: ServiceErrorCodeHandlerError, Message: "handler failed"}
+				err = &ServiceError{Code: ServiceErrorCodeInternal, Message: "handler failed"}
 			}
 		}
 	}()
 	var result NotificationObservation
-	result, err = d.Handler.Observe(args.RequestRef, args.WaitMs)
+	result, err = h.Observe(args.RequestRef, args.WaitMs)
 	if err != nil {
 		return
 	}
@@ -25848,7 +27564,7 @@ func (d *NotificationApplicationDispatcher) invokeObserve(args *oaNotificationAp
 	}
 	return
 }
-func (d *NotificationApplicationDispatcher) invokeWithdraw(args *oaNotificationApplicationWithdrawArguments) (payload Raw, err error) {
+func (d *NotificationApplicationDispatcher) invokeWithdraw(h NotificationApplication, args *oaNotificationApplicationWithdrawArguments) (payload Raw, err error) {
 	defer func() {
 		if p := recover(); p != nil {
 			payload = ""
@@ -25856,12 +27572,12 @@ func (d *NotificationApplicationDispatcher) invokeWithdraw(args *oaNotificationA
 				err = &ServiceError{Code: ServiceErrorCodeInvalidResult}
 			} else {
 				handlerPanic("abstraction.asks/notification@1", "Withdraw", p)
-				err = &ServiceError{Code: ServiceErrorCodeHandlerError, Message: "handler failed"}
+				err = &ServiceError{Code: ServiceErrorCodeInternal, Message: "handler failed"}
 			}
 		}
 	}()
 	var result NotificationObservation
-	result, err = d.Handler.Withdraw(args.RequestRef)
+	result, err = h.Withdraw(args.RequestRef)
 	if err != nil {
 		return
 	}
@@ -25881,7 +27597,7 @@ func (d *NotificationApplicationDispatcher) invokeWithdraw(args *oaNotificationA
 	}
 	return
 }
-func (d *NotificationApplicationDispatcher) invokeAcknowledge(args *oaNotificationApplicationAcknowledgeArguments) (payload Raw, err error) {
+func (d *NotificationApplicationDispatcher) invokeAcknowledge(h NotificationApplication, args *oaNotificationApplicationAcknowledgeArguments) (payload Raw, err error) {
 	defer func() {
 		if p := recover(); p != nil {
 			payload = ""
@@ -25889,12 +27605,12 @@ func (d *NotificationApplicationDispatcher) invokeAcknowledge(args *oaNotificati
 				err = &ServiceError{Code: ServiceErrorCodeInvalidResult}
 			} else {
 				handlerPanic("abstraction.asks/notification@1", "Acknowledge", p)
-				err = &ServiceError{Code: ServiceErrorCodeHandlerError, Message: "handler failed"}
+				err = &ServiceError{Code: ServiceErrorCodeInternal, Message: "handler failed"}
 			}
 		}
 	}()
 	var result ChoiceAcknowledgement
-	result, err = d.Handler.Acknowledge(args.RequestRef, args.Result)
+	result, err = h.Acknowledge(args.RequestRef, args.Result)
 	if err != nil {
 		return
 	}
@@ -25922,6 +27638,7 @@ type NotificationOperator interface {
 	Dismiss(id string) (NotificationDecision, error)
 	WithdrawProgram(program string) (NotificationDecision, error)
 	ListNotifiers(cursor string, limit int64) (NotifierPage, error)
+	Observe(cursor string, waitMs int64) (NotificationChangePage, error)
 }
 type NotificationOperatorTransport interface {
 	FrameExchanger
@@ -25932,8 +27649,26 @@ func NewNotificationOperatorClient(t NotificationOperatorTransport) *Notificatio
 	return &NotificationOperatorClient{transport: t}
 }
 
-type NotificationOperatorDispatcher struct{ Handler NotificationOperator }
+type NotificationOperatorDispatcher struct {
+	Handler NotificationOperator
+	// HandlerFor, when set, makes the handler of each call, under a context that
+	// ends when the caller's connection closes or its timeout_ms runs out
+	// (CallContext). It answers in place of Handler.
+	HandlerFor func(ctx context.Context) NotificationOperator
+}
 
+func (d *NotificationOperatorDispatcher) handler(ctx context.Context, v *oaServiceFrame) (NotificationOperator, context.CancelFunc) {
+	if d.HandlerFor == nil {
+		return d.Handler, func() {}
+	}
+	ctx, cancel := callContext(ctx, v)
+	return d.HandlerFor(ctx), cancel
+}
+
+// WithContext returns a client that sends each call under ctx.
+func (c *NotificationOperatorClient) WithContext(ctx context.Context) *NotificationOperatorClient {
+	return &NotificationOperatorClient{transport: withContext(c.transport, ctx)}
+}
 func (d *NotificationOperatorDispatcher) RemoteMethodProfile(contract, method string) (string, bool) {
 	if contract == "abstraction.facade/endpoint@1" && method == "Describe" {
 		return "see", true
@@ -25957,6 +27692,8 @@ func (d *NotificationOperatorDispatcher) RemoteMethodProfile(contract, method st
 		return "local", true
 	case "ListNotifiers":
 		return "local", true
+	case "Observe":
+		return "local", true
 	}
 	return "local", false
 }
@@ -25977,7 +27714,7 @@ func (c *NotificationOperatorClient) ListNotifications(cursor string, limit int6
 		return
 	}
 	var response []byte
-	response, err = c.transport.ExchangeFrame(frame)
+	response, err = exchangeTimed(c.transport, frame, v)
 	if err != nil {
 		return
 	}
@@ -26019,7 +27756,7 @@ func (c *NotificationOperatorClient) ReadNotification(id string) (result Notific
 		return
 	}
 	var response []byte
-	response, err = c.transport.ExchangeFrame(frame)
+	response, err = exchangeTimed(c.transport, frame, v)
 	if err != nil {
 		return
 	}
@@ -26061,7 +27798,7 @@ func (c *NotificationOperatorClient) Act(id, action, presentation string) (resul
 		return
 	}
 	var response []byte
-	response, err = c.transport.ExchangeFrame(frame)
+	response, err = exchangeTimed(c.transport, frame, v)
 	if err != nil {
 		return
 	}
@@ -26103,7 +27840,7 @@ func (c *NotificationOperatorClient) Dismiss(id string) (result NotificationDeci
 		return
 	}
 	var response []byte
-	response, err = c.transport.ExchangeFrame(frame)
+	response, err = exchangeTimed(c.transport, frame, v)
 	if err != nil {
 		return
 	}
@@ -26145,7 +27882,7 @@ func (c *NotificationOperatorClient) WithdrawProgram(program string) (result Not
 		return
 	}
 	var response []byte
-	response, err = c.transport.ExchangeFrame(frame)
+	response, err = exchangeTimed(c.transport, frame, v)
 	if err != nil {
 		return
 	}
@@ -26187,7 +27924,7 @@ func (c *NotificationOperatorClient) ListNotifiers(cursor string, limit int64) (
 		return
 	}
 	var response []byte
-	response, err = c.transport.ExchangeFrame(frame)
+	response, err = exchangeTimed(c.transport, frame, v)
 	if err != nil {
 		return
 	}
@@ -26211,6 +27948,69 @@ func (c *NotificationOperatorClient) ListNotifiers(cursor string, limit int64) (
 	}
 	result = decoded.Value
 	return
+}
+func (c *NotificationOperatorClient) Observe(cursor string, waitMs int64) (result NotificationChangePage, err error) {
+	defer func() {
+		if p := recover(); p != nil {
+			if e, ok := p.(*Refusal); ok {
+				err = e
+			} else {
+				panic(p)
+			}
+		}
+	}()
+	args := oaNotificationOperatorObserveArguments{Cursor: cursor, WaitMs: waitMs}
+	v := oaServiceFrame{Version: 1, Service: "abstraction.asks/notification-operator@1", Method: "Observe", Arguments: Raw(encOANotificationOperatorObserveArguments(nil, &args, 1))}
+	frame := encOAServiceFrame(nil, &v, 0)
+	if _, err = servicePayload(frame); err != nil {
+		return
+	}
+	var response []byte
+	response, err = exchangeTimed(c.transport, frame, v)
+	if err != nil {
+		return
+	}
+	var payload Raw
+	payload, err = serviceResponse(response, v.Service, v.Method)
+	if err != nil {
+		return
+	}
+	r := &reader{buf: []byte(payload), depth: 1}
+	r.ws()
+	var decoded *oaNotificationOperatorObserveResult
+	decoded, err = r.decodeOANotificationOperatorObserveResult()
+	if err != nil {
+		return
+	}
+	_ = decoded
+	r.ws()
+	if r.pos != len(r.buf) {
+		err = r.refuse("trailing_bytes")
+		return
+	}
+	result = decoded.Value
+	return
+}
+
+// ObservePages yields one bounded observation per request. A later range resumes
+// at the last successful cursor after an error; no call is retried inside a request.
+func (c *NotificationOperatorClient) ObservePages(cursor string, waitMs int64) func(func(NotificationChangePage, error) bool) {
+	return func(_observeYield func(NotificationChangePage, error) bool) {
+		if waitMs < 0 || waitMs > 30000 {
+			var _observePage NotificationChangePage
+			_observeYield(_observePage, &ServiceError{Code: "invalid_request", Message: "observe wait_ms is 0..30000"})
+			return
+		}
+		for {
+			_observePage, _observeErr := c.Observe(cursor, waitMs)
+			if _observeErr == nil {
+				cursor = _observePage.Next
+			}
+			if !_observeYield(_observePage, _observeErr) || _observeErr != nil {
+				return
+			}
+		}
+	}
 }
 
 // DescribeService is this dispatcher's service as abstraction.facade/endpoint@1 Describe lists it:
@@ -26243,7 +28043,7 @@ func (d *NotificationOperatorDispatcher) ServiceContract() string {
 
 // DescribeServiceDefinitionHash is gen --hash over the canonical service definition.
 func (d *NotificationOperatorDispatcher) DescribeServiceDefinitionHash() string {
-	return "sha256:7531110405f598d5c88c28cf440b41c7c7b70086ecb522133f318581555fbfee"
+	return "sha256:d219db91fb573ee74b666e410271ee24d92bbaf08c7010c526af8ca9ce00399b"
 }
 func (d *NotificationOperatorDispatcher) WriteFrame(frame []byte) error {
 	v, err := servicePayload(frame)
@@ -26266,11 +28066,22 @@ func (d *NotificationOperatorDispatcher) WriteFrame(frame []byte) error {
 		return DispatchError("wrong_mode")
 	case "ListNotifiers":
 		return DispatchError("wrong_mode")
+	case "Observe":
+		return DispatchError("wrong_mode")
 	default:
 		return DispatchError("unknown_method")
 	}
 }
+
+// ExchangeFrame answers one request frame outside any transport call.
 func (d *NotificationOperatorDispatcher) ExchangeFrame(frame []byte) ([]byte, error) {
+	return d.ExchangeFrameContext(context.Background(), frame)
+}
+
+// ExchangeFrameContext answers one request frame. ctx is the transport's call
+// context, which ends when the caller's connection closes; HandlerFor's handler
+// runs under it, ending also at the caller's timeout_ms.
+func (d *NotificationOperatorDispatcher) ExchangeFrameContext(ctx context.Context, frame []byte) ([]byte, error) {
 	v, err := servicePayload(frame)
 	if err != nil {
 		return nil, err
@@ -26296,7 +28107,9 @@ func (d *NotificationOperatorDispatcher) ExchangeFrame(frame []byte) ([]byte, er
 		if r.pos != len(r.buf) {
 			return serviceReply(v, "", r.refuse("trailing_bytes"))
 		}
-		payload, err := d.invokeListNotifications(args)
+		h, done := d.handler(ctx, v)
+		defer done()
+		payload, err := d.invokeListNotifications(h, args)
 		return serviceReply(v, payload, err)
 	case "ReadNotification":
 		r := &reader{buf: []byte(v.Arguments), depth: 1}
@@ -26309,7 +28122,9 @@ func (d *NotificationOperatorDispatcher) ExchangeFrame(frame []byte) ([]byte, er
 		if r.pos != len(r.buf) {
 			return serviceReply(v, "", r.refuse("trailing_bytes"))
 		}
-		payload, err := d.invokeReadNotification(args)
+		h, done := d.handler(ctx, v)
+		defer done()
+		payload, err := d.invokeReadNotification(h, args)
 		return serviceReply(v, payload, err)
 	case "Act":
 		r := &reader{buf: []byte(v.Arguments), depth: 1}
@@ -26322,7 +28137,9 @@ func (d *NotificationOperatorDispatcher) ExchangeFrame(frame []byte) ([]byte, er
 		if r.pos != len(r.buf) {
 			return serviceReply(v, "", r.refuse("trailing_bytes"))
 		}
-		payload, err := d.invokeAct(args)
+		h, done := d.handler(ctx, v)
+		defer done()
+		payload, err := d.invokeAct(h, args)
 		return serviceReply(v, payload, err)
 	case "Dismiss":
 		r := &reader{buf: []byte(v.Arguments), depth: 1}
@@ -26335,7 +28152,9 @@ func (d *NotificationOperatorDispatcher) ExchangeFrame(frame []byte) ([]byte, er
 		if r.pos != len(r.buf) {
 			return serviceReply(v, "", r.refuse("trailing_bytes"))
 		}
-		payload, err := d.invokeDismiss(args)
+		h, done := d.handler(ctx, v)
+		defer done()
+		payload, err := d.invokeDismiss(h, args)
 		return serviceReply(v, payload, err)
 	case "WithdrawProgram":
 		r := &reader{buf: []byte(v.Arguments), depth: 1}
@@ -26348,7 +28167,9 @@ func (d *NotificationOperatorDispatcher) ExchangeFrame(frame []byte) ([]byte, er
 		if r.pos != len(r.buf) {
 			return serviceReply(v, "", r.refuse("trailing_bytes"))
 		}
-		payload, err := d.invokeWithdrawProgram(args)
+		h, done := d.handler(ctx, v)
+		defer done()
+		payload, err := d.invokeWithdrawProgram(h, args)
 		return serviceReply(v, payload, err)
 	case "ListNotifiers":
 		r := &reader{buf: []byte(v.Arguments), depth: 1}
@@ -26361,13 +28182,30 @@ func (d *NotificationOperatorDispatcher) ExchangeFrame(frame []byte) ([]byte, er
 		if r.pos != len(r.buf) {
 			return serviceReply(v, "", r.refuse("trailing_bytes"))
 		}
-		payload, err := d.invokeListNotifiers(args)
+		h, done := d.handler(ctx, v)
+		defer done()
+		payload, err := d.invokeListNotifiers(h, args)
+		return serviceReply(v, payload, err)
+	case "Observe":
+		r := &reader{buf: []byte(v.Arguments), depth: 1}
+		r.ws()
+		args, err := r.decodeOANotificationOperatorObserveArguments()
+		if err != nil {
+			return serviceReply(v, "", err)
+		}
+		r.ws()
+		if r.pos != len(r.buf) {
+			return serviceReply(v, "", r.refuse("trailing_bytes"))
+		}
+		h, done := d.handler(ctx, v)
+		defer done()
+		payload, err := d.invokeObserve(h, args)
 		return serviceReply(v, payload, err)
 	default:
 		return serviceReply(v, "", DispatchError("unknown_method"))
 	}
 }
-func (d *NotificationOperatorDispatcher) invokeListNotifications(args *oaNotificationOperatorListNotificationsArguments) (payload Raw, err error) {
+func (d *NotificationOperatorDispatcher) invokeListNotifications(h NotificationOperator, args *oaNotificationOperatorListNotificationsArguments) (payload Raw, err error) {
 	defer func() {
 		if p := recover(); p != nil {
 			payload = ""
@@ -26375,12 +28213,12 @@ func (d *NotificationOperatorDispatcher) invokeListNotifications(args *oaNotific
 				err = &ServiceError{Code: ServiceErrorCodeInvalidResult}
 			} else {
 				handlerPanic("abstraction.asks/notification-operator@1", "ListNotifications", p)
-				err = &ServiceError{Code: ServiceErrorCodeHandlerError, Message: "handler failed"}
+				err = &ServiceError{Code: ServiceErrorCodeInternal, Message: "handler failed"}
 			}
 		}
 	}()
 	var result NotificationPage
-	result, err = d.Handler.ListNotifications(args.Cursor, args.Limit)
+	result, err = h.ListNotifications(args.Cursor, args.Limit)
 	if err != nil {
 		return
 	}
@@ -26400,7 +28238,7 @@ func (d *NotificationOperatorDispatcher) invokeListNotifications(args *oaNotific
 	}
 	return
 }
-func (d *NotificationOperatorDispatcher) invokeReadNotification(args *oaNotificationOperatorReadNotificationArguments) (payload Raw, err error) {
+func (d *NotificationOperatorDispatcher) invokeReadNotification(h NotificationOperator, args *oaNotificationOperatorReadNotificationArguments) (payload Raw, err error) {
 	defer func() {
 		if p := recover(); p != nil {
 			payload = ""
@@ -26408,12 +28246,12 @@ func (d *NotificationOperatorDispatcher) invokeReadNotification(args *oaNotifica
 				err = &ServiceError{Code: ServiceErrorCodeInvalidResult}
 			} else {
 				handlerPanic("abstraction.asks/notification-operator@1", "ReadNotification", p)
-				err = &ServiceError{Code: ServiceErrorCodeHandlerError, Message: "handler failed"}
+				err = &ServiceError{Code: ServiceErrorCodeInternal, Message: "handler failed"}
 			}
 		}
 	}()
 	var result NotificationRead
-	result, err = d.Handler.ReadNotification(args.ID)
+	result, err = h.ReadNotification(args.ID)
 	if err != nil {
 		return
 	}
@@ -26433,7 +28271,7 @@ func (d *NotificationOperatorDispatcher) invokeReadNotification(args *oaNotifica
 	}
 	return
 }
-func (d *NotificationOperatorDispatcher) invokeAct(args *oaNotificationOperatorActArguments) (payload Raw, err error) {
+func (d *NotificationOperatorDispatcher) invokeAct(h NotificationOperator, args *oaNotificationOperatorActArguments) (payload Raw, err error) {
 	defer func() {
 		if p := recover(); p != nil {
 			payload = ""
@@ -26441,12 +28279,12 @@ func (d *NotificationOperatorDispatcher) invokeAct(args *oaNotificationOperatorA
 				err = &ServiceError{Code: ServiceErrorCodeInvalidResult}
 			} else {
 				handlerPanic("abstraction.asks/notification-operator@1", "Act", p)
-				err = &ServiceError{Code: ServiceErrorCodeHandlerError, Message: "handler failed"}
+				err = &ServiceError{Code: ServiceErrorCodeInternal, Message: "handler failed"}
 			}
 		}
 	}()
 	var result NotificationDecision
-	result, err = d.Handler.Act(args.ID, args.Action, args.Presentation)
+	result, err = h.Act(args.ID, args.Action, args.Presentation)
 	if err != nil {
 		return
 	}
@@ -26466,7 +28304,7 @@ func (d *NotificationOperatorDispatcher) invokeAct(args *oaNotificationOperatorA
 	}
 	return
 }
-func (d *NotificationOperatorDispatcher) invokeDismiss(args *oaNotificationOperatorDismissArguments) (payload Raw, err error) {
+func (d *NotificationOperatorDispatcher) invokeDismiss(h NotificationOperator, args *oaNotificationOperatorDismissArguments) (payload Raw, err error) {
 	defer func() {
 		if p := recover(); p != nil {
 			payload = ""
@@ -26474,12 +28312,12 @@ func (d *NotificationOperatorDispatcher) invokeDismiss(args *oaNotificationOpera
 				err = &ServiceError{Code: ServiceErrorCodeInvalidResult}
 			} else {
 				handlerPanic("abstraction.asks/notification-operator@1", "Dismiss", p)
-				err = &ServiceError{Code: ServiceErrorCodeHandlerError, Message: "handler failed"}
+				err = &ServiceError{Code: ServiceErrorCodeInternal, Message: "handler failed"}
 			}
 		}
 	}()
 	var result NotificationDecision
-	result, err = d.Handler.Dismiss(args.ID)
+	result, err = h.Dismiss(args.ID)
 	if err != nil {
 		return
 	}
@@ -26499,7 +28337,7 @@ func (d *NotificationOperatorDispatcher) invokeDismiss(args *oaNotificationOpera
 	}
 	return
 }
-func (d *NotificationOperatorDispatcher) invokeWithdrawProgram(args *oaNotificationOperatorWithdrawProgramArguments) (payload Raw, err error) {
+func (d *NotificationOperatorDispatcher) invokeWithdrawProgram(h NotificationOperator, args *oaNotificationOperatorWithdrawProgramArguments) (payload Raw, err error) {
 	defer func() {
 		if p := recover(); p != nil {
 			payload = ""
@@ -26507,12 +28345,12 @@ func (d *NotificationOperatorDispatcher) invokeWithdrawProgram(args *oaNotificat
 				err = &ServiceError{Code: ServiceErrorCodeInvalidResult}
 			} else {
 				handlerPanic("abstraction.asks/notification-operator@1", "WithdrawProgram", p)
-				err = &ServiceError{Code: ServiceErrorCodeHandlerError, Message: "handler failed"}
+				err = &ServiceError{Code: ServiceErrorCodeInternal, Message: "handler failed"}
 			}
 		}
 	}()
 	var result NotificationDecision
-	result, err = d.Handler.WithdrawProgram(args.Program)
+	result, err = h.WithdrawProgram(args.Program)
 	if err != nil {
 		return
 	}
@@ -26532,7 +28370,7 @@ func (d *NotificationOperatorDispatcher) invokeWithdrawProgram(args *oaNotificat
 	}
 	return
 }
-func (d *NotificationOperatorDispatcher) invokeListNotifiers(args *oaNotificationOperatorListNotifiersArguments) (payload Raw, err error) {
+func (d *NotificationOperatorDispatcher) invokeListNotifiers(h NotificationOperator, args *oaNotificationOperatorListNotifiersArguments) (payload Raw, err error) {
 	defer func() {
 		if p := recover(); p != nil {
 			payload = ""
@@ -26540,12 +28378,12 @@ func (d *NotificationOperatorDispatcher) invokeListNotifiers(args *oaNotificatio
 				err = &ServiceError{Code: ServiceErrorCodeInvalidResult}
 			} else {
 				handlerPanic("abstraction.asks/notification-operator@1", "ListNotifiers", p)
-				err = &ServiceError{Code: ServiceErrorCodeHandlerError, Message: "handler failed"}
+				err = &ServiceError{Code: ServiceErrorCodeInternal, Message: "handler failed"}
 			}
 		}
 	}()
 	var result NotifierPage
-	result, err = d.Handler.ListNotifiers(args.Cursor, args.Limit)
+	result, err = h.ListNotifiers(args.Cursor, args.Limit)
 	if err != nil {
 		return
 	}
@@ -26564,6 +28402,49 @@ func (d *NotificationOperatorDispatcher) invokeListNotifiers(args *oaNotificatio
 		err = &ServiceError{Code: ServiceErrorCodeInvalidResult}
 	}
 	return
+}
+func (d *NotificationOperatorDispatcher) invokeObserve(h NotificationOperator, args *oaNotificationOperatorObserveArguments) (payload Raw, err error) {
+	defer func() {
+		if p := recover(); p != nil {
+			payload = ""
+			if _, ok := p.(*Refusal); ok {
+				err = &ServiceError{Code: ServiceErrorCodeInvalidResult}
+			} else {
+				handlerPanic("abstraction.asks/notification-operator@1", "Observe", p)
+				err = &ServiceError{Code: ServiceErrorCodeInternal, Message: "handler failed"}
+			}
+		}
+	}()
+	var result NotificationChangePage
+	result, err = h.Observe(args.Cursor, args.WaitMs)
+	if err != nil {
+		return
+	}
+	value := oaNotificationOperatorObserveResult{Value: result}
+	payload = Raw(encOANotificationOperatorObserveResult(nil, &value, 1))
+	r := &reader{buf: []byte(payload), depth: 1}
+	r.ws()
+	if _, e := r.decodeOANotificationOperatorObserveResult(); e != nil {
+		payload = ""
+		err = &ServiceError{Code: ServiceErrorCodeInvalidResult}
+		return
+	}
+	r.ws()
+	if r.pos != len(r.buf) {
+		payload = ""
+		err = &ServiceError{Code: ServiceErrorCodeInvalidResult}
+	}
+	return
+}
+
+// NewIdempotencyKey returns a fresh key for the keyed methods of abstraction.asks/application@1, abstraction.asks/application@2, abstraction.asks/permission@1, abstraction.asks/notification@1: 32 base64url characters from 24 random bytes.
+// Keep the key to retry the same request; a new operation needs a new key.
+func NewIdempotencyKey() (string, error) {
+	var nonce [24]byte
+	if _, err := rand.Read(nonce[:]); err != nil {
+		return "", err
+	}
+	return base64.RawURLEncoding.EncodeToString(nonce[:]), nil
 }
 
 func encOAImported0(out []byte,v *oaImported0,depth int)(result []byte){defer func(){if p:=recover();p!=nil{if e,ok:=p.(*oa_dependency_rights.Refusal);ok{panic(&Refusal{Word:e.Word,Offset:e.Offset})};panic(p)}}();return append(out,oa_dependency_rights.EncodePermissionSelectionAt(v,depth)...)}
@@ -26667,6 +28548,16 @@ func DecodeQuestionContentAt(in []byte,depth,limit int)(*QuestionContent,int,err
 func EncodeQuestionContentAt(v *QuestionContent,depth int)[]byte{if depth<0||depth>=64{panic(&Refusal{Word:"depth_exceeded"})};out:=encQuestionContent(nil,v,depth);if _,_,e:=DecodeQuestionContentAt(out,depth,64);e!=nil{panic(e)};return out}
 func EncodeQuestionContent(v *QuestionContent)[]byte{return append(EncodeQuestionContentAt(v,0),"\n"...)}
 func DecodeQuestionContent(in []byte)(*QuestionContent,error){v,n,e:=DecodeQuestionContentAt(in,0,64);if e!=nil{return nil,e};r:=&reader{buf:in,pos:n};r.ws();if r.pos!=len(in){return nil,r.refuse("trailing_bytes")};return v,nil}
+
+func DecodeOccurrenceChangeAt(in []byte,depth,limit int)(*OccurrenceChange,int,error){r:=&reader{buf:in,depth:depth,limit:limit};if depth<0||limit<1{return nil,0,r.refuse("depth_exceeded")};r.ws();v,e:=r.decodeOccurrenceChange();return v,r.pos,e}
+func EncodeOccurrenceChangeAt(v *OccurrenceChange,depth int)[]byte{if depth<0||depth>=64{panic(&Refusal{Word:"depth_exceeded"})};out:=encOccurrenceChange(nil,v,depth);if _,_,e:=DecodeOccurrenceChangeAt(out,depth,64);e!=nil{panic(e)};return out}
+func EncodeOccurrenceChange(v *OccurrenceChange)[]byte{return append(EncodeOccurrenceChangeAt(v,0),"\n"...)}
+func DecodeOccurrenceChange(in []byte)(*OccurrenceChange,error){v,n,e:=DecodeOccurrenceChangeAt(in,0,64);if e!=nil{return nil,e};r:=&reader{buf:in,pos:n};r.ws();if r.pos!=len(in){return nil,r.refuse("trailing_bytes")};return v,nil}
+
+func DecodeOccurrenceChangePageAt(in []byte,depth,limit int)(*OccurrenceChangePage,int,error){r:=&reader{buf:in,depth:depth,limit:limit};if depth<0||limit<1{return nil,0,r.refuse("depth_exceeded")};r.ws();v,e:=r.decodeOccurrenceChangePage();return v,r.pos,e}
+func EncodeOccurrenceChangePageAt(v *OccurrenceChangePage,depth int)[]byte{if depth<0||depth>=64{panic(&Refusal{Word:"depth_exceeded"})};out:=encOccurrenceChangePage(nil,v,depth);if _,_,e:=DecodeOccurrenceChangePageAt(out,depth,64);e!=nil{panic(e)};return out}
+func EncodeOccurrenceChangePage(v *OccurrenceChangePage)[]byte{return append(EncodeOccurrenceChangePageAt(v,0),"\n"...)}
+func DecodeOccurrenceChangePage(in []byte)(*OccurrenceChangePage,error){v,n,e:=DecodeOccurrenceChangePageAt(in,0,64);if e!=nil{return nil,e};r:=&reader{buf:in,pos:n};r.ws();if r.pos!=len(in){return nil,r.refuse("trailing_bytes")};return v,nil}
 
 func DecodeRequestRefAt(in []byte,depth,limit int)(*RequestRef,int,error){r:=&reader{buf:in,depth:depth,limit:limit};if depth<0||limit<1{return nil,0,r.refuse("depth_exceeded")};r.ws();v,e:=r.decodeRequestRef();return v,r.pos,e}
 func EncodeRequestRefAt(v *RequestRef,depth int)[]byte{if depth<0||depth>=64{panic(&Refusal{Word:"depth_exceeded"})};out:=encRequestRef(nil,v,depth);if _,_,e:=DecodeRequestRefAt(out,depth,64);e!=nil{panic(e)};return out}
@@ -26842,3 +28733,8 @@ func DecodeNotifierPageAt(in []byte,depth,limit int)(*NotifierPage,int,error){r:
 func EncodeNotifierPageAt(v *NotifierPage,depth int)[]byte{if depth<0||depth>=64{panic(&Refusal{Word:"depth_exceeded"})};out:=encNotifierPage(nil,v,depth);if _,_,e:=DecodeNotifierPageAt(out,depth,64);e!=nil{panic(e)};return out}
 func EncodeNotifierPage(v *NotifierPage)[]byte{return append(EncodeNotifierPageAt(v,0),"\n"...)}
 func DecodeNotifierPage(in []byte)(*NotifierPage,error){v,n,e:=DecodeNotifierPageAt(in,0,64);if e!=nil{return nil,e};r:=&reader{buf:in,pos:n};r.ws();if r.pos!=len(in){return nil,r.refuse("trailing_bytes")};return v,nil}
+
+func DecodeNotificationChangePageAt(in []byte,depth,limit int)(*NotificationChangePage,int,error){r:=&reader{buf:in,depth:depth,limit:limit};if depth<0||limit<1{return nil,0,r.refuse("depth_exceeded")};r.ws();v,e:=r.decodeNotificationChangePage();return v,r.pos,e}
+func EncodeNotificationChangePageAt(v *NotificationChangePage,depth int)[]byte{if depth<0||depth>=64{panic(&Refusal{Word:"depth_exceeded"})};out:=encNotificationChangePage(nil,v,depth);if _,_,e:=DecodeNotificationChangePageAt(out,depth,64);e!=nil{panic(e)};return out}
+func EncodeNotificationChangePage(v *NotificationChangePage)[]byte{return append(EncodeNotificationChangePageAt(v,0),"\n"...)}
+func DecodeNotificationChangePage(in []byte)(*NotificationChangePage,error){v,n,e:=DecodeNotificationChangePageAt(in,0,64);if e!=nil{return nil,e};r:=&reader{buf:in,pos:n};r.ws();if r.pos!=len(in){return nil,r.refuse("trailing_bytes")};return v,nil}

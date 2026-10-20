@@ -45,6 +45,14 @@ func NormalizePermissionTarget(t PermissionTarget) (PermissionTarget, error) {
 		}
 		return t, nil
 	}
+	// A first-use question about a box targets every box of its app,
+	// box:<app>, compared by its exact bytes (ASK-B1, rights RIGHTS-B1).
+	if strings.HasPrefix(t.Program, identity.BoxSubjectPrefix) {
+		if !identity.ValidBoxAppSubject(t.Program) {
+			return PermissionTarget{}, errors.New("asks: invalid box permission program")
+		}
+		return t, nil
+	}
 	t.Program = identity.NormalizeSubjectProgram(t.Program)
 	if !ValidPermissionTarget(t) || identity.UnresolvedShortName(t.Program) {
 		return PermissionTarget{}, errors.New("asks: invalid permission program")

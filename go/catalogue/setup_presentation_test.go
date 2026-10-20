@@ -108,6 +108,30 @@ func TestSetupQuestionHeadingBodyAndDetails(t *testing.T) {
 		if q.Title != "Set up pictures for ComfyUI?" || q.Instruction != "About 4 GB to download; Windows asks for approval once." {
 			t.Fatalf("question = %+v", q)
 		}
+		// A declared code request names the chat permission its Set up
+		// answer writes; a picture request names none.
+		q = render(t, SetupQuestionFacts{Requester: "OpenCode", RequestUse: "code", Code: code()})
+		if !strings.HasPrefix(q.Details, "OpenCode asked for this setup. OpenCode can use this model. ") {
+			t.Fatalf("code request details = %q", q.Details)
+		}
+		account := picture(false)
+		account.Permissions, account.PackageBytes, account.PackagePeakBytes = nil, 0, 0
+		q = render(t, SetupQuestionFacts{Requester: "ComfyUI", RequestUse: "image", Picture: account})
+		if !strings.HasPrefix(q.Details, "ComfyUI asked for this setup. ") || strings.Contains(q.Details, "can use this model") {
+			t.Fatalf("image request details = %q", q.Details)
+		}
+	})
+	t.Run("the person's own run names no app", func(t *testing.T) {
+		account := picture(false)
+		account.Permissions, account.PackageBytes, account.PackagePeakBytes = nil, 0, 0
+		q := render(t, SetupQuestionFacts{Code: code(), Picture: account})
+		if q.Title != "Set up the account's default chat and picture models?" || q.Instruction != "About 8 GB to download." ||
+			!strings.HasPrefix(q.Details, "FLUX.2 Klein 4B becomes the default picture model on this account. 10 GB free needed.") || strings.Contains(q.Details, "asked for this setup") {
+			t.Fatalf("question = %+v", q)
+		}
+		if _, err := SetupFactSlots(SetupQuestionFacts{Picture: picture(false)}); err == nil {
+			t.Fatal("a run naming no app admitted app permissions")
+		}
 	})
 }
 

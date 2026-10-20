@@ -22,24 +22,6 @@ func (h *Host) EnableResponderWait(enrolled ResponderEnrollment) error {
 	return nil
 }
 
-func (r *responderReceiver) waitEnrollment() wire.OperatorPageOutcome {
-	if _, _, err := r.scope(); err != nil || r.call.Recheck() != nil {
-		return wire.OperatorPageOutcomeForbidden
-	}
-	peer, err := r.call.Peer()
-	if err != nil {
-		return wire.OperatorPageOutcomeForbidden
-	}
-	enrolled, err := r.host.responderWait(r.ctx, peer)
-	if errors.Is(err, ErrResponderForbidden) || err == nil && !enrolled {
-		return wire.OperatorPageOutcomeForbidden
-	}
-	if err != nil {
-		return wire.OperatorPageOutcomeUnavailable
-	}
-	return wire.OperatorPageOutcomePage
-}
-
 type responderWaitReceiver struct{ responderReceiver }
 
 func (r *responderWaitReceiver) ListWaiting(cursor string, limit int64) (waitwire.WaitingPage, error) {
@@ -51,6 +33,15 @@ func (r *responderWaitReceiver) ListWaiting(cursor string, limit int64) (waitwir
 		for _, record := range page.Records {
 			if r.host.book.LiveQuestionWaiters(record.ID) > 0 {
 				result.IDs = append(result.IDs, record.ID)
+			}
+		}
+		if r.host.responderAdmission != nil {
+			if e := r.checkCaller(true); e != nil {
+				outcome := waitwire.OutcomeUnavailable
+				if errors.Is(e, ErrResponderForbidden) {
+					outcome = waitwire.OutcomeForbidden
+				}
+				return waitwire.WaitingPage{Outcome: outcome, IDs: []string{}}, nil
 			}
 		}
 	case wire.OperatorPageOutcomeGap:

@@ -10,7 +10,7 @@ import (
 	asks "github.com/openabstractions/abstraction-asks/go"
 	wire "github.com/openabstractions/abstraction-asks/go/abstraction/asks/api"
 	identity "github.com/openabstractions/abstraction-identity"
-	rightsclient "github.com/openabstractions/abstraction-rights/go/client"
+	"github.com/openabstractions/abstraction-rights/go/service/enforce"
 )
 
 // PreparePermission is a trusted configured capability binding. It resolves
@@ -20,7 +20,8 @@ type PreparePermission func(context.Context, *identity.Peer, wire.PermissionInte
 
 // ObservePermission quietly reads current authority for the retained question.
 // It performs no admission or edit. The host verifies caller/question binding
-// before invoking it and accepts only a current permitted/denied revision.
+// before invoking it. The host accepts an explicit forbidden outcome or a
+// current permitted/denied revision.
 type ObservePermission func(context.Context, *identity.Peer, asks.Record) (wire.PermissionObservation, error)
 
 // EnablePermissionObservation is additive to EnablePermission. Earlier custom
@@ -111,7 +112,7 @@ func (r *permissionReceiver) Request(q wire.PermissionIntent) (wire.PermissionOb
 	if err != nil {
 		return wire.PermissionObservation{Outcome: wire.PermissionOutcomeForbidden}, nil
 	}
-	subject, err := rightsclient.SubjectFromPeer(peer)
+	subject, err := enforce.SubjectFromPeer(peer)
 	if err != nil || subject.Account != r.host.owner {
 		return wire.PermissionObservation{Outcome: wire.PermissionOutcomeForbidden}, nil
 	}
@@ -175,7 +176,7 @@ func (r *permissionReceiver) Observe(key string, waitMS int64) (wire.PermissionO
 	if err != nil {
 		return wire.PermissionObservation{Outcome: wire.PermissionOutcomeForbidden}, nil
 	}
-	subject, err := rightsclient.SubjectFromPeer(peer)
+	subject, err := enforce.SubjectFromPeer(peer)
 	if err != nil || subject.Account != r.host.owner {
 		return wire.PermissionObservation{Outcome: wire.PermissionOutcomeForbidden}, nil
 	}
@@ -183,9 +184,30 @@ func (r *permissionReceiver) Observe(key string, waitMS int64) (wire.PermissionO
 	var record asks.Record
 	var outcome string
 	var readErr error
+	// current is the trusted host's policy result for an answered Allow: an
+	// Allow reads permitted once its rule stands, and waits until then
+	// (ASK-A15).
+	var current *wire.PermissionObservation
 	waited, err := r.host.observe(r.call.WaitContext(), waitMS, func() bool {
+		current = nil
 		record, outcome, readErr = r.host.book.ObserveApplication(scope, key)
-		return readErr != nil || outcome != "pending"
+		if readErr != nil || outcome != "answered" || record.Option != "allow" || r.host.permissionObservation == nil {
+			return readErr != nil || outcome != "pending"
+		}
+		observed, e := r.host.permissionObservation(r.call.WaitContext(), peer, record)
+		switch {
+		case e != nil:
+			current = &wire.PermissionObservation{Outcome: wire.PermissionOutcomeUnavailable}
+			return true
+		case observed.Outcome == wire.PermissionOutcomeForbidden:
+			current = &wire.PermissionObservation{Outcome: wire.PermissionOutcomeForbidden}
+			return true
+		case (observed.Outcome == wire.PermissionOutcomePermitted || observed.Outcome == wire.PermissionOutcomeDenied) && asks.ValidRequestKey(observed.PolicyRevision):
+			current = &wire.PermissionObservation{Outcome: observed.Outcome, PolicyRevision: observed.PolicyRevision}
+			return true
+		}
+		current = &wire.PermissionObservation{Outcome: wire.PermissionOutcomePending, Answer: &wire.Answer{ID: record.ID, Pending: true}}
+		return false
 	}, r.call.Recheck, func() string { return record.ID })
 	switch waited {
 	case waitForbidden:
@@ -194,6 +216,9 @@ func (r *permissionReceiver) Observe(key string, waitMS int64) (wire.PermissionO
 		return wire.PermissionObservation{}, err
 	case waitUnavailable:
 		return wire.PermissionObservation{Outcome: wire.PermissionOutcomeUnavailable}, nil
+	}
+	if current != nil {
+		return *current, nil
 	}
 	return permissionObservation(record, outcome, readErr), nil
 }
@@ -226,7 +251,10 @@ func (r *permissionOperatorReceiver) ReadPermissionDetails(id string) (wire.Type
 	if _, err := r.authorize(); err != nil {
 		return refusal(operatorQuestionError(err)), nil
 	}
-	p := asks.CloneTypedPermission(*record.TypedPermission)
+	p, err := asks.CloneTypedPermission(*record.TypedPermission)
+	if err != nil {
+		return wire.TypedPermissionDetails{}, err
+	}
 	return wire.TypedPermissionDetails{Question: attributedRecord(record), Effect: &p.Effect, EffectDigest: p.Digest, Origin: p.Origin, Purpose: p.Purpose, Display: &p.Display}, nil
 }
 func (r *permissionOperatorReceiver) AnswerPermissionIfPending(id, option string) (wire.OperatorDecision, error) {

@@ -161,6 +161,23 @@ export const Answerer = Object.freeze({
   Responder: "responder",
 });
 
+export const OccurrenceState = Object.freeze({
+  Pending: "pending",
+  Answered: "answered",
+  Enforced: "enforced",
+  Withdrawn: "withdrawn",
+  Expired: "expired",
+});
+
+export const OccurrenceKind = Object.freeze({
+  Question: "question",
+  Permission: "permission",
+  Choice: "choice",
+  Notification: "notification",
+  Terms: "terms",
+  Link: "link",
+});
+
 export const ChoiceState = Object.freeze({
   Pending: "pending",
   Answered: "answered",
@@ -293,6 +310,7 @@ export const ServiceErrorCode = Object.freeze({
   UnknownService: "unknown_service",
   UnknownMethod: "unknown_method",
   WrongMode: "wrong_mode",
+  Internal: "internal",
 });
 
 export const operations = ["ask", "pending", "answered", "answer", "forget"];
@@ -885,6 +903,64 @@ function writeQuestionContent(out, v, depth) {
     out.ascii(": ");
     writeCatalogueContent(out, v.content, depth + 1);
   }
+  out.byte(0x0a);
+  pad(out, depth);
+  out.byte(0x7d);
+}
+
+function writeOccurrenceChange(out, v, depth) {
+  { const n = ENC.encode(v.id).length; if (n < 1 || n > 128) throw new Refusal("bad_value",0); }
+  if (/[\u0000-\u001f\u007f-\u009f]/.test(v.id)) throw new Refusal("bad_value",0);
+    if (typeof v.kind !== "string") throw new Refusal("wrong_type",0);
+    if (v.kind !== "question" && v.kind !== "permission" && v.kind !== "choice" && v.kind !== "notification" && v.kind !== "terms" && v.kind !== "link") { throw new Refusal("bad_enum",0); }
+    if (typeof v.state !== "string") throw new Refusal("wrong_type",0);
+    if (v.state !== "pending" && v.state !== "answered" && v.state !== "enforced" && v.state !== "withdrawn" && v.state !== "expired") { throw new Refusal("bad_enum",0); }
+  out.byte(0x7b);
+  out.byte(0x0a);
+  pad(out, depth + 1);
+  esc(out, "id");
+  out.ascii(": ");
+  esc(out, v.id);
+  out.byte(0x2c);
+  out.byte(0x0a);
+  pad(out, depth + 1);
+  esc(out, "kind");
+  out.ascii(": ");
+  esc(out, v.kind);
+  out.byte(0x2c);
+  out.byte(0x0a);
+  pad(out, depth + 1);
+  esc(out, "state");
+  out.ascii(": ");
+  esc(out, v.state);
+  out.byte(0x0a);
+  pad(out, depth);
+  out.byte(0x7d);
+}
+
+function writeOccurrenceChangePage(out, v, depth) {
+  { const n = v.changes.length; if (n > 256) throw new Refusal("bad_value",0); }
+  { const n = ENC.encode(v.next).length; if (n > 256) throw new Refusal("bad_value",0); }
+    if (typeof v.outcome !== "string") throw new Refusal("wrong_type",0);
+    if (v.outcome !== "page" && v.outcome !== "gap" && v.outcome !== "invalid" && v.outcome !== "forbidden" && v.outcome !== "unavailable") { throw new Refusal("bad_enum",0); }
+  out.byte(0x7b);
+  out.byte(0x0a);
+  pad(out, depth + 1);
+  esc(out, "outcome");
+  out.ascii(": ");
+  esc(out, v.outcome);
+  out.byte(0x2c);
+  out.byte(0x0a);
+  pad(out, depth + 1);
+  esc(out, "changes");
+  out.ascii(": ");
+  writeList(out, v.changes, depth + 1, writeOccurrenceChange);
+  out.byte(0x2c);
+  out.byte(0x0a);
+  pad(out, depth + 1);
+  esc(out, "next");
+  out.ascii(": ");
+  esc(out, v.next);
   out.byte(0x0a);
   pad(out, depth);
   out.byte(0x7d);
@@ -2174,6 +2250,47 @@ function writeNotifierPage(out, v, depth) {
   out.byte(0x7d);
 }
 
+function writeNotificationChangePage(out, v, depth) {
+  { const n = v.records.length; if (n > 64) throw new Refusal("bad_value",0); }
+  { const n = v.removed.length; if (n > 256) throw new Refusal("bad_value",0); }
+  if (Array.isArray(v.removed)) { for (const oaElement of v.removed) { if (typeof oaElement === "string") {
+  { const n = ENC.encode(oaElement).length; if (n < 1 || n > 128) throw new Refusal("bad_value",0); }
+  } } }
+  if (Array.isArray(v.removed)) { for (const oaElement of v.removed) { if (typeof oaElement === "string") {
+  if (/[\u0000-\u001f\u007f-\u009f]/.test(oaElement)) throw new Refusal("bad_value",0);
+  } } }
+  { const n = ENC.encode(v.next).length; if (n > 256) throw new Refusal("bad_value",0); }
+    if (typeof v.outcome !== "string") throw new Refusal("wrong_type",0);
+    if (v.outcome !== "page" && v.outcome !== "gap" && v.outcome !== "invalid" && v.outcome !== "forbidden" && v.outcome !== "unavailable") { throw new Refusal("bad_enum",0); }
+  out.byte(0x7b);
+  out.byte(0x0a);
+  pad(out, depth + 1);
+  esc(out, "outcome");
+  out.ascii(": ");
+  esc(out, v.outcome);
+  out.byte(0x2c);
+  out.byte(0x0a);
+  pad(out, depth + 1);
+  esc(out, "records");
+  out.ascii(": ");
+  writeList(out, v.records, depth + 1, writeNotificationRecord);
+  out.byte(0x2c);
+  out.byte(0x0a);
+  pad(out, depth + 1);
+  esc(out, "removed");
+  out.ascii(": ");
+  strs(out, v.removed, depth + 1);
+  out.byte(0x2c);
+  out.byte(0x0a);
+  pad(out, depth + 1);
+  esc(out, "next");
+  out.ascii(": ");
+  esc(out, v.next);
+  out.byte(0x0a);
+  pad(out, depth);
+  out.byte(0x7d);
+}
+
 function writeOAQuestionApplicationAskArguments(out, v, depth) {
   out.byte(0x7b);
   out.byte(0x0a);
@@ -2419,6 +2536,26 @@ function writeOAQuestionOperatorListAnswersArguments(out, v, depth) {
   esc(out, "limit");
   out.ascii(": ");
   num(out, v.limit);
+  out.byte(0x0a);
+  pad(out, depth);
+  out.byte(0x7d);
+}
+
+function writeOAQuestionOperatorObserveArguments(out, v, depth) {
+  { const n = ENC.encode(v.cursor).length; if (n > 256) throw new Refusal("bad_value",0); }
+  if (v.waitMs < 0n || v.waitMs > 30000n) throw new Refusal("bad_value",0);
+  out.byte(0x7b);
+  out.byte(0x0a);
+  pad(out, depth + 1);
+  esc(out, "cursor");
+  out.ascii(": ");
+  esc(out, v.cursor);
+  out.byte(0x2c);
+  out.byte(0x0a);
+  pad(out, depth + 1);
+  esc(out, "wait_ms");
+  out.ascii(": ");
+  num(out, v.waitMs);
   out.byte(0x0a);
   pad(out, depth);
   out.byte(0x7d);
@@ -2858,7 +2995,29 @@ function writeOANotificationOperatorListNotifiersArguments(out, v, depth) {
   out.byte(0x7d);
 }
 
+function writeOANotificationOperatorObserveArguments(out, v, depth) {
+  { const n = ENC.encode(v.cursor).length; if (n > 256) throw new Refusal("bad_value",0); }
+  if (v.waitMs < 0n || v.waitMs > 30000n) throw new Refusal("bad_value",0);
+  out.byte(0x7b);
+  out.byte(0x0a);
+  pad(out, depth + 1);
+  esc(out, "cursor");
+  out.ascii(": ");
+  esc(out, v.cursor);
+  out.byte(0x2c);
+  out.byte(0x0a);
+  pad(out, depth + 1);
+  esc(out, "wait_ms");
+  out.ascii(": ");
+  num(out, v.waitMs);
+  out.byte(0x0a);
+  pad(out, depth);
+  out.byte(0x7d);
+}
+
 function writeOAServiceFrame(out, v, depth) {
+  if (v.timeoutMs !== undefined && (typeof v.timeoutMs !== "bigint")) throw new Refusal("wrong_type", 0);
+  if (v.timeoutMs !== undefined && v.timeoutMs !== null && (v.timeoutMs < -9223372036854775808n || v.timeoutMs > 9223372036854775807n)) throw new Refusal("number_spelling", 0);
   out.byte(0x7b);
   out.byte(0x0a);
   pad(out, depth + 1);
@@ -2883,6 +3042,14 @@ function writeOAServiceFrame(out, v, depth) {
   esc(out, "arguments");
   out.ascii(": ");
   for (const byte of (typeof v.arguments === "string" ? ENC.encode(v.arguments) : v.arguments)) out.byte(byte);
+  if (v.timeoutMs !== undefined) {
+    out.byte(0x2c);
+    out.byte(0x0a);
+    pad(out, depth + 1);
+    esc(out, "timeout_ms");
+    out.ascii(": ");
+    num(out, v.timeoutMs);
+  }
   out.byte(0x0a);
   pad(out, depth);
   out.byte(0x7d);
@@ -3129,6 +3296,18 @@ function writeOAQuestionOperatorListAnswersResult(out, v, depth) {
   esc(out, "value");
   out.ascii(": ");
   writeAnswerEntryPage(out, v.value, depth + 1);
+  out.byte(0x0a);
+  pad(out, depth);
+  out.byte(0x7d);
+}
+
+function writeOAQuestionOperatorObserveResult(out, v, depth) {
+  out.byte(0x7b);
+  out.byte(0x0a);
+  pad(out, depth + 1);
+  esc(out, "value");
+  out.ascii(": ");
+  writeOccurrenceChangePage(out, v.value, depth + 1);
   out.byte(0x0a);
   pad(out, depth);
   out.byte(0x7d);
@@ -3453,6 +3632,18 @@ function writeOANotificationOperatorListNotifiersResult(out, v, depth) {
   esc(out, "value");
   out.ascii(": ");
   writeNotifierPage(out, v.value, depth + 1);
+  out.byte(0x0a);
+  pad(out, depth);
+  out.byte(0x7d);
+}
+
+function writeOANotificationOperatorObserveResult(out, v, depth) {
+  out.byte(0x7b);
+  out.byte(0x0a);
+  pad(out, depth + 1);
+  esc(out, "value");
+  out.ascii(": ");
+  writeNotificationChangePage(out, v.value, depth + 1);
   out.byte(0x0a);
   pad(out, depth);
   out.byte(0x7d);
@@ -3971,6 +4162,29 @@ export function newQuestionContent() {
   return { question: newQuestionAsker(), content: null };
 }
 
+// One occurrence's state after a change. Kind names the operator read that
+// discloses it: question is ReadQuestionContent, permission is
+// permission-operator@1 ReadPermissionDetails, and choice is ReadChoice.
+// Pending is an admission. Answered is a recorded answer, a dismissal or an
+// acknowledged choice. Enforced is an answered Allow whose rights rule has
+// landed; an answer with no rights effect never reads enforced. Withdrawn is an
+// occurrence that left the Book unanswered or was released, and expired is one
+// whose pending deadline passed. The change carries no record: the operator
+// reads it by id under the same authorization.
+export function newOccurrenceChange() {
+  return { id: "", kind: "", state: "" };
+}
+
+// After a cursor, at most 256 changes in the order they committed; next
+// continues from the last change returned, and is the cursor given when none
+// is. An empty cursor returns every pending occurrence as pending, with next at
+// the newest change. Gap means the cursor is older than the retained changes or
+// another host epoch: restart with an empty cursor. Refusals carry no changes
+// and an empty next.
+export function newOccurrenceChangePage() {
+  return { outcome: "", changes: [], next: "" };
+}
+
 // Caller-created immutable ordinary request identity: key is 1..128 UTF-8 bytes
 // without controls and replay_until_ms is an absolute Unix millisecond
 // deadline. Create it once and retain both fields unchanged for all retries.
@@ -4271,6 +4485,17 @@ export function newNotifierPage() {
   return { outcome: "", notifiers: [], next: "", complete: false };
 }
 
+// Notification occurrences changed after the caller's cursor, each as it stands
+// now with its presentation token, at most 64 records and 256 KiB. removed
+// lists the ids of occurrences no longer retained. An empty cursor returns
+// every retained occurrence. next continues from the last change returned, and
+// from the cursor given when none is. Gap means the cursor is older than the
+// retained changes or another host epoch: restart with an empty cursor.
+// Refusals carry no records and an empty next.
+export function newNotificationChangePage() {
+  return { outcome: "", records: [], removed: [], next: "" };
+}
+
 function newOAQuestionApplicationAskArguments() {
   return { question: newApplicationQuestion() };
 }
@@ -4333,6 +4558,10 @@ function newOAQuestionOperatorAnswerQuestionIfPendingArguments() {
 
 function newOAQuestionOperatorListAnswersArguments() {
   return { cursor: "", limit: 0n };
+}
+
+function newOAQuestionOperatorObserveArguments() {
+  return { cursor: "", waitMs: 0n };
 }
 
 function newOAChoiceApplicationAskArguments() {
@@ -4443,8 +4672,12 @@ function newOANotificationOperatorListNotifiersArguments() {
   return { cursor: "", limit: 0n };
 }
 
+function newOANotificationOperatorObserveArguments() {
+  return { cursor: "", waitMs: 0n };
+}
+
 function newOAServiceFrame() {
-  return { version: 0, service: "", method: "", arguments: "" };
+  return { version: 0, service: "", method: "", arguments: "", timeoutMs: undefined };
 }
 
 function newOAServiceReply() {
@@ -4517,6 +4750,10 @@ function newOAQuestionOperatorAnswerQuestionIfPendingResult() {
 
 function newOAQuestionOperatorListAnswersResult() {
   return { value: newAnswerEntryPage() };
+}
+
+function newOAQuestionOperatorObserveResult() {
+  return { value: newOccurrenceChangePage() };
 }
 
 function newOAChoiceApplicationAskResult() {
@@ -4625,6 +4862,10 @@ function newOANotificationOperatorWithdrawProgramResult() {
 
 function newOANotificationOperatorListNotifiersResult() {
   return { value: newNotifierPage() };
+}
+
+function newOANotificationOperatorObserveResult() {
+  return { value: newNotificationChangePage() };
 }
 
 function readQuestion(r) {
@@ -5458,6 +5699,99 @@ function readQuestionContent(r) {
   r.pos++;
   r.depth--;
   if (((seen & 1) >>> 0) !== 1) throw r.refuse("missing_field");
+  return v;
+}
+
+function readOccurrenceChange(r) {
+  if (r.at() !== 0x7b) throw r.refuse("wrong_type");
+  r.enter();
+  r.pos++;
+  const v = newOccurrenceChange();
+  let seen = 0;
+  r.ws();
+  if (r.at() !== 0x7d) {
+    for (;;) {
+      r.ws();
+      if (r.at() !== 0x22) throw r.refuse("malformed");
+      const key = r.string();
+      r.ws();
+      if (r.at() !== 0x3a) throw r.refuse("malformed");
+      r.pos++;
+      r.ws();
+      if (key === "id") {
+        if (seen & 1) throw r.refuse("duplicate_field");
+        seen |= 1;
+        v.id = r.string();
+      } else if (key === "kind") {
+        if (seen & 2) throw r.refuse("duplicate_field");
+        seen |= 2;
+        v.kind = r.string();
+      } else if (key === "state") {
+        if (seen & 4) throw r.refuse("duplicate_field");
+        seen |= 4;
+        v.state = r.string();
+      } else {
+        throw r.refuse("unknown_field");
+      }
+      r.ws();
+      if (r.at() !== 0x2c) break;
+      r.pos++;
+    }
+  }
+  if (r.at() !== 0x7d) throw r.refuse("malformed");
+  r.pos++;
+  r.depth--;
+  if (((seen & 7) >>> 0) !== 7) throw r.refuse("missing_field");
+  { const n = ENC.encode(v.id).length; if (n < 1 || n > 128) throw r.refuse("bad_value"); }
+  if (/[\u0000-\u001f\u007f-\u009f]/.test(v.id)) throw r.refuse("bad_value");
+    if (v.kind !== "question" && v.kind !== "permission" && v.kind !== "choice" && v.kind !== "notification" && v.kind !== "terms" && v.kind !== "link") { throw r.refuse("bad_enum"); }
+    if (v.state !== "pending" && v.state !== "answered" && v.state !== "enforced" && v.state !== "withdrawn" && v.state !== "expired") { throw r.refuse("bad_enum"); }
+  return v;
+}
+
+function readOccurrenceChangePage(r) {
+  if (r.at() !== 0x7b) throw r.refuse("wrong_type");
+  r.enter();
+  r.pos++;
+  const v = newOccurrenceChangePage();
+  let seen = 0;
+  r.ws();
+  if (r.at() !== 0x7d) {
+    for (;;) {
+      r.ws();
+      if (r.at() !== 0x22) throw r.refuse("malformed");
+      const key = r.string();
+      r.ws();
+      if (r.at() !== 0x3a) throw r.refuse("malformed");
+      r.pos++;
+      r.ws();
+      if (key === "outcome") {
+        if (seen & 1) throw r.refuse("duplicate_field");
+        seen |= 1;
+        v.outcome = r.string();
+      } else if (key === "changes") {
+        if (seen & 2) throw r.refuse("duplicate_field");
+        seen |= 2;
+        v.changes = readList(r, readOccurrenceChange);
+      } else if (key === "next") {
+        if (seen & 4) throw r.refuse("duplicate_field");
+        seen |= 4;
+        v.next = r.string();
+      } else {
+        throw r.refuse("unknown_field");
+      }
+      r.ws();
+      if (r.at() !== 0x2c) break;
+      r.pos++;
+    }
+  }
+  if (r.at() !== 0x7d) throw r.refuse("malformed");
+  r.pos++;
+  r.depth--;
+  if (((seen & 7) >>> 0) !== 7) throw r.refuse("missing_field");
+  { const n = v.changes.length; if (n > 256) throw r.refuse("bad_value"); }
+  { const n = ENC.encode(v.next).length; if (n > 256) throw r.refuse("bad_value"); }
+    if (v.outcome !== "page" && v.outcome !== "gap" && v.outcome !== "invalid" && v.outcome !== "forbidden" && v.outcome !== "unavailable") { throw r.refuse("bad_enum"); }
   return v;
 }
 
@@ -7194,6 +7528,63 @@ function readNotifierPage(r) {
   return v;
 }
 
+function readNotificationChangePage(r) {
+  if (r.at() !== 0x7b) throw r.refuse("wrong_type");
+  r.enter();
+  r.pos++;
+  const v = newNotificationChangePage();
+  let seen = 0;
+  r.ws();
+  if (r.at() !== 0x7d) {
+    for (;;) {
+      r.ws();
+      if (r.at() !== 0x22) throw r.refuse("malformed");
+      const key = r.string();
+      r.ws();
+      if (r.at() !== 0x3a) throw r.refuse("malformed");
+      r.pos++;
+      r.ws();
+      if (key === "outcome") {
+        if (seen & 1) throw r.refuse("duplicate_field");
+        seen |= 1;
+        v.outcome = r.string();
+      } else if (key === "records") {
+        if (seen & 2) throw r.refuse("duplicate_field");
+        seen |= 2;
+        v.records = readList(r, readNotificationRecord);
+      } else if (key === "removed") {
+        if (seen & 4) throw r.refuse("duplicate_field");
+        seen |= 4;
+        v.removed = r.strList();
+      } else if (key === "next") {
+        if (seen & 8) throw r.refuse("duplicate_field");
+        seen |= 8;
+        v.next = r.string();
+      } else {
+        throw r.refuse("unknown_field");
+      }
+      r.ws();
+      if (r.at() !== 0x2c) break;
+      r.pos++;
+    }
+  }
+  if (r.at() !== 0x7d) throw r.refuse("malformed");
+  r.pos++;
+  r.depth--;
+  if (((seen & 15) >>> 0) !== 15) throw r.refuse("missing_field");
+  { const n = v.records.length; if (n > 64) throw r.refuse("bad_value"); }
+  { const n = v.removed.length; if (n > 256) throw r.refuse("bad_value"); }
+  if (Array.isArray(v.removed)) { for (const oaElement of v.removed) { if (typeof oaElement === "string") {
+  { const n = ENC.encode(oaElement).length; if (n < 1 || n > 128) throw r.refuse("bad_value"); }
+  } } }
+  if (Array.isArray(v.removed)) { for (const oaElement of v.removed) { if (typeof oaElement === "string") {
+  if (/[\u0000-\u001f\u007f-\u009f]/.test(oaElement)) throw r.refuse("bad_value");
+  } } }
+  { const n = ENC.encode(v.next).length; if (n > 256) throw r.refuse("bad_value"); }
+    if (v.outcome !== "page" && v.outcome !== "gap" && v.outcome !== "invalid" && v.outcome !== "forbidden" && v.outcome !== "unavailable") { throw r.refuse("bad_enum"); }
+  return v;
+}
+
 function readOAQuestionApplicationAskArguments(r) {
   if (r.at() !== 0x7b) throw r.refuse("wrong_type");
   r.enter();
@@ -7791,6 +8182,47 @@ function readOAQuestionOperatorListAnswersArguments(r) {
   r.pos++;
   r.depth--;
   if (((seen & 3) >>> 0) !== 3) throw r.refuse("missing_field");
+  return v;
+}
+
+function readOAQuestionOperatorObserveArguments(r) {
+  if (r.at() !== 0x7b) throw r.refuse("wrong_type");
+  r.enter();
+  r.pos++;
+  const v = newOAQuestionOperatorObserveArguments();
+  let seen = 0;
+  r.ws();
+  if (r.at() !== 0x7d) {
+    for (;;) {
+      r.ws();
+      if (r.at() !== 0x22) throw r.refuse("malformed");
+      const key = r.string();
+      r.ws();
+      if (r.at() !== 0x3a) throw r.refuse("malformed");
+      r.pos++;
+      r.ws();
+      if (key === "cursor") {
+        if (seen & 1) throw r.refuse("duplicate_field");
+        seen |= 1;
+        v.cursor = r.string();
+      } else if (key === "wait_ms") {
+        if (seen & 2) throw r.refuse("duplicate_field");
+        seen |= 2;
+        v.waitMs = r.integer(-9223372036854775808n, 9223372036854775807n);
+      } else {
+        throw r.refuse("unknown_field");
+      }
+      r.ws();
+      if (r.at() !== 0x2c) break;
+      r.pos++;
+    }
+  }
+  if (r.at() !== 0x7d) throw r.refuse("malformed");
+  r.pos++;
+  r.depth--;
+  if (((seen & 3) >>> 0) !== 3) throw r.refuse("missing_field");
+  { const n = ENC.encode(v.cursor).length; if (n > 256) throw r.refuse("bad_value"); }
+  if (v.waitMs < 0n || v.waitMs > 30000n) throw r.refuse("bad_value");
   return v;
 }
 
@@ -8814,6 +9246,47 @@ function readOANotificationOperatorListNotifiersArguments(r) {
   return v;
 }
 
+function readOANotificationOperatorObserveArguments(r) {
+  if (r.at() !== 0x7b) throw r.refuse("wrong_type");
+  r.enter();
+  r.pos++;
+  const v = newOANotificationOperatorObserveArguments();
+  let seen = 0;
+  r.ws();
+  if (r.at() !== 0x7d) {
+    for (;;) {
+      r.ws();
+      if (r.at() !== 0x22) throw r.refuse("malformed");
+      const key = r.string();
+      r.ws();
+      if (r.at() !== 0x3a) throw r.refuse("malformed");
+      r.pos++;
+      r.ws();
+      if (key === "cursor") {
+        if (seen & 1) throw r.refuse("duplicate_field");
+        seen |= 1;
+        v.cursor = r.string();
+      } else if (key === "wait_ms") {
+        if (seen & 2) throw r.refuse("duplicate_field");
+        seen |= 2;
+        v.waitMs = r.integer(-9223372036854775808n, 9223372036854775807n);
+      } else {
+        throw r.refuse("unknown_field");
+      }
+      r.ws();
+      if (r.at() !== 0x2c) break;
+      r.pos++;
+    }
+  }
+  if (r.at() !== 0x7d) throw r.refuse("malformed");
+  r.pos++;
+  r.depth--;
+  if (((seen & 3) >>> 0) !== 3) throw r.refuse("missing_field");
+  { const n = ENC.encode(v.cursor).length; if (n > 256) throw r.refuse("bad_value"); }
+  if (v.waitMs < 0n || v.waitMs > 30000n) throw r.refuse("bad_value");
+  return v;
+}
+
 function readOAServiceFrame(r) {
   if (r.at() !== 0x7b) throw r.refuse("wrong_type");
   r.enter();
@@ -8846,6 +9319,10 @@ function readOAServiceFrame(r) {
         if (seen & 8) throw r.refuse("duplicate_field");
         seen |= 8;
         v.arguments = r.rawValue();
+      } else if (key === "timeout_ms") {
+        if (seen & 16) throw r.refuse("duplicate_field");
+        seen |= 16;
+        v.timeoutMs = r.integer(-9223372036854775808n, 9223372036854775807n);
       } else {
         throw r.refuse("unknown_field");
       }
@@ -9496,6 +9973,41 @@ function readOAQuestionOperatorListAnswersResult(r) {
         if (seen & 1) throw r.refuse("duplicate_field");
         seen |= 1;
         v.value = readAnswerEntryPage(r);
+      } else {
+        throw r.refuse("unknown_field");
+      }
+      r.ws();
+      if (r.at() !== 0x2c) break;
+      r.pos++;
+    }
+  }
+  if (r.at() !== 0x7d) throw r.refuse("malformed");
+  r.pos++;
+  r.depth--;
+  if (((seen & 1) >>> 0) !== 1) throw r.refuse("missing_field");
+  return v;
+}
+
+function readOAQuestionOperatorObserveResult(r) {
+  if (r.at() !== 0x7b) throw r.refuse("wrong_type");
+  r.enter();
+  r.pos++;
+  const v = newOAQuestionOperatorObserveResult();
+  let seen = 0;
+  r.ws();
+  if (r.at() !== 0x7d) {
+    for (;;) {
+      r.ws();
+      if (r.at() !== 0x22) throw r.refuse("malformed");
+      const key = r.string();
+      r.ws();
+      if (r.at() !== 0x3a) throw r.refuse("malformed");
+      r.pos++;
+      r.ws();
+      if (key === "value") {
+        if (seen & 1) throw r.refuse("duplicate_field");
+        seen |= 1;
+        v.value = readOccurrenceChangePage(r);
       } else {
         throw r.refuse("unknown_field");
       }
@@ -10456,6 +10968,41 @@ function readOANotificationOperatorListNotifiersResult(r) {
   return v;
 }
 
+function readOANotificationOperatorObserveResult(r) {
+  if (r.at() !== 0x7b) throw r.refuse("wrong_type");
+  r.enter();
+  r.pos++;
+  const v = newOANotificationOperatorObserveResult();
+  let seen = 0;
+  r.ws();
+  if (r.at() !== 0x7d) {
+    for (;;) {
+      r.ws();
+      if (r.at() !== 0x22) throw r.refuse("malformed");
+      const key = r.string();
+      r.ws();
+      if (r.at() !== 0x3a) throw r.refuse("malformed");
+      r.pos++;
+      r.ws();
+      if (key === "value") {
+        if (seen & 1) throw r.refuse("duplicate_field");
+        seen |= 1;
+        v.value = readNotificationChangePage(r);
+      } else {
+        throw r.refuse("unknown_field");
+      }
+      r.ws();
+      if (r.at() !== 0x2c) break;
+      r.pos++;
+    }
+  }
+  if (r.at() !== 0x7d) throw r.refuse("malformed");
+  r.pos++;
+  r.depth--;
+  if (((seen & 1) >>> 0) !== 1) throw r.refuse("missing_field");
+  return v;
+}
+
 export function decode(data) {
   const r = new Reader(data);
   r.ws();
@@ -10484,6 +11031,8 @@ const JSON_RECORDS = Object.freeze({
   QuestionAsker: [writeQuestionAsker, readQuestionAsker],
   CatalogueContent: [writeCatalogueContent, readCatalogueContent],
   QuestionContent: [writeQuestionContent, readQuestionContent],
+  OccurrenceChange: [writeOccurrenceChange, readOccurrenceChange],
+  OccurrenceChangePage: [writeOccurrenceChangePage, readOccurrenceChangePage],
   RequestRef: [writeRequestRef, readRequestRef],
   ChoiceOption: [writeChoiceOption, readChoiceOption],
   ChoiceRequest: [writeChoiceRequest, readChoiceRequest],
@@ -10519,6 +11068,7 @@ const JSON_RECORDS = Object.freeze({
   NotifierDay: [writeNotifierDay, readNotifierDay],
   NotifierCount: [writeNotifierCount, readNotifierCount],
   NotifierPage: [writeNotifierPage, readNotifierPage],
+  NotificationChangePage: [writeNotificationChangePage, readNotificationChangePage],
 });
 
 // toJson writes one record, named by kind, as JSON laid out as this module's
@@ -10598,7 +11148,7 @@ function _serviceCheck(kind, value, depth = 0) {
     if (valid) for (const [name,type,omit] of fields) {
       if (!Object.hasOwn(value,name)) throw new Refusal("missing_field",0);
       const item = value[name];
-      if (omit === "absent" && item === null) continue;
+      if (omit === "absent" && (["i32","i64","bool"].includes(type) ? item === undefined : item === null)) continue;
       _serviceCheck(type,item,depth+1);
     }
   }
@@ -10624,6 +11174,8 @@ _serviceRecords["QuestionDetails"] = [["question","AttributedQuestion","never"],
 _serviceRecords["QuestionAsker"] = [["details","QuestionDetails","never"],["program","string","absent"],];
 _serviceRecords["CatalogueContent"] = [["slots","map<string,string>","never"],["permission","PermissionRequest","absent"],];
 _serviceRecords["QuestionContent"] = [["question","QuestionAsker","never"],["content","CatalogueContent","absent"],];
+_serviceRecords["OccurrenceChange"] = [["id","string","never"],["kind","string","never"],["state","string","never"],];
+_serviceRecords["OccurrenceChangePage"] = [["outcome","string","never"],["changes","list<OccurrenceChange>","never"],["next","string","never"],];
 _serviceRecords["RequestRef"] = [["key","string","never"],["replayUntilMs","i64","never"],];
 _serviceRecords["ChoiceOption"] = [["id","string","never"],["label","string","never"],];
 _serviceRecords["ChoiceRequest"] = [["requestRef","RequestRef","never"],["title","string","never"],["options","list<ChoiceOption>","never"],["pendingUntilMs","i64","never"],];
@@ -10659,6 +11211,7 @@ _serviceRecords["NotificationDecision"] = [["outcome","string","never"],["record
 _serviceRecords["NotifierDay"] = [["dayMs","i64","never"],["posts","i64","never"],];
 _serviceRecords["NotifierCount"] = [["program","string","never"],["asker","string","never"],["days","list<NotifierDay>","never"],["lastPostedMs","i64","never"],];
 _serviceRecords["NotifierPage"] = [["outcome","string","never"],["notifiers","list<NotifierCount>","never"],["next","string","never"],["complete","bool","never"],];
+_serviceRecords["NotificationChangePage"] = [["outcome","string","never"],["records","list<NotificationRecord>","never"],["removed","list<string>","never"],["next","string","never"],];
 _serviceRecords["OAQuestionApplicationAskArguments"] = [["question","ApplicationQuestion","never"],];
 _serviceRecords["OAQuestionApplicationObserveArguments"] = [["requestKey","string","never"],["waitMs","i64","never"],];
 _serviceRecords["OAQuestionOperatorReadQuestionContentArguments"] = [["id","string","never"],];
@@ -10675,6 +11228,7 @@ _serviceRecords["OAQuestionOperatorReadChoiceDetailsArguments"] = [["id","string
 _serviceRecords["OAQuestionOperatorReadQuestionAskerArguments"] = [["id","string","never"],];
 _serviceRecords["OAQuestionOperatorAnswerQuestionIfPendingArguments"] = [["id","string","never"],["option","string","never"],];
 _serviceRecords["OAQuestionOperatorListAnswersArguments"] = [["cursor","string","never"],["limit","i64","never"],];
+_serviceRecords["OAQuestionOperatorObserveArguments"] = [["cursor","string","never"],["waitMs","i64","never"],];
 _serviceRecords["OAChoiceApplicationAskArguments"] = [["request","ChoiceRequest","never"],];
 _serviceRecords["OAChoiceApplicationObserveArguments"] = [["requestRef","RequestRef","never"],["waitMs","i64","never"],];
 _serviceRecords["OAChoiceApplicationAnswerArguments"] = [["requestRef","RequestRef","never"],["option","string","never"],["ifPending","bool","never"],];
@@ -10702,7 +11256,8 @@ _serviceRecords["OANotificationOperatorActArguments"] = [["id","string","never"]
 _serviceRecords["OANotificationOperatorDismissArguments"] = [["id","string","never"],];
 _serviceRecords["OANotificationOperatorWithdrawProgramArguments"] = [["program","string","never"],];
 _serviceRecords["OANotificationOperatorListNotifiersArguments"] = [["cursor","string","never"],["limit","i64","never"],];
-_serviceRecords["OAServiceFrame"] = [["version","i32","never"],["service","string","never"],["method","string","never"],["arguments","json","never"],];
+_serviceRecords["OANotificationOperatorObserveArguments"] = [["cursor","string","never"],["waitMs","i64","never"],];
+_serviceRecords["OAServiceFrame"] = [["version","i32","never"],["service","string","never"],["method","string","never"],["arguments","json","never"],["timeoutMs","i64","absent"],];
 _serviceRecords["OAServiceReply"] = [["version","i32","never"],["service","string","never"],["method","string","never"],["ok","bool","never"],["payload","json","never"],];
 _serviceRecords["OAServiceError"] = [["code","string","never"],["message","string","never"],];
 _serviceRecords["OAQuestionApplicationAskResult"] = [["value","QuestionObservation","never"],];
@@ -10721,6 +11276,7 @@ _serviceRecords["OAQuestionOperatorReadChoiceDetailsResult"] = [["value","Choice
 _serviceRecords["OAQuestionOperatorReadQuestionAskerResult"] = [["value","QuestionAsker","never"],];
 _serviceRecords["OAQuestionOperatorAnswerQuestionIfPendingResult"] = [["value","OperatorDecision","never"],];
 _serviceRecords["OAQuestionOperatorListAnswersResult"] = [["value","AnswerEntryPage","never"],];
+_serviceRecords["OAQuestionOperatorObserveResult"] = [["value","OccurrenceChangePage","never"],];
 _serviceRecords["OAChoiceApplicationAskResult"] = [["value","ChoiceObservation","never"],];
 _serviceRecords["OAChoiceApplicationObserveResult"] = [["value","ChoiceObservation","never"],];
 _serviceRecords["OAChoiceApplicationAnswerResult"] = [["value","ChoiceDecision","never"],];
@@ -10748,13 +11304,26 @@ _serviceRecords["OANotificationOperatorActResult"] = [["value","NotificationDeci
 _serviceRecords["OANotificationOperatorDismissResult"] = [["value","NotificationDecision","never"],];
 _serviceRecords["OANotificationOperatorWithdrawProgramResult"] = [["value","NotificationDecision","never"],];
 _serviceRecords["OANotificationOperatorListNotifiersResult"] = [["value","NotifierPage","never"],];
+_serviceRecords["OANotificationOperatorObserveResult"] = [["value","NotificationChangePage","never"],];
 
-function _serviceRequest(service, method, argumentsBytes) {
+function _serviceRequest(service, method, argumentsBytes, timeoutMs) {
   return _serviceEncode(writeOAServiceFrame, {
-    version:1, service, method, arguments:new TextDecoder("utf-8",{fatal:true}).decode(argumentsBytes)
+    version:1, service, method, arguments:new TextDecoder("utf-8",{fatal:true}).decode(argumentsBytes), timeoutMs
   },0);
 }
 
+function _serviceExchange(transport, frame, service, method, argumentsBytes) {
+  const timedExchange = transport.exchangeFrameTimed;
+  if (typeof timedExchange !== "function") return transport.exchangeFrame(frame);
+  const timed = _serviceRequest(service, method, argumentsBytes, 0n);
+  const decoded = _serviceDecode(readOAServiceFrame, timed, 0);
+  // The generated depth-zero writer ends its last member with 0, LF, and }.
+  const at = timed.length - 3;
+  if (decoded.timeoutMs !== 0n || timed[at] !== 0x30 || timed[at+1] !== 0x0a || timed[at+2] !== 0x7d) {
+    throw new Refusal("malformed", Math.max(0,at));
+  }
+  return timedExchange.call(transport, frame, timed.subarray(0,at), timed.subarray(at+1));
+}
 function _serviceResponse(frame, service, method) {
   if (!(frame instanceof Uint8Array)) throw new TypeError("transport frame must be Uint8Array");
   const reply = _serviceDecode(readOAServiceReply, frame, 0);
@@ -10778,7 +11347,8 @@ export class QuestionApplicationClient {
     const _payload = _serviceEncode(writeOAQuestionApplicationAskArguments, _args, 1);
     _serviceDecode(readOAQuestionApplicationAskArguments, _payload, 1);
     const _request = _serviceRequest("abstraction.asks/application@1", "Ask", _payload);
-    const _reply = _serviceResponse(await this._transport.exchangeFrame(_request), "abstraction.asks/application@1", "Ask");
+    const _frame = await _serviceExchange(this._transport, _request, "abstraction.asks/application@1", "Ask", _payload);
+    const _reply = _serviceResponse(_frame, "abstraction.asks/application@1", "Ask");
     const _result = _serviceDecode(readOAQuestionApplicationAskResult, _reply, 1);
     if ((_result.value.outcome === "pending" || _result.value.outcome === "answered") !== (_result.value.answer !== undefined && _result.value.answer !== null)) throw new ServiceError("invalid_result", "");
     return _result.value;
@@ -10792,7 +11362,8 @@ export class QuestionApplicationClient {
     const _payload = _serviceEncode(writeOAQuestionApplicationObserveArguments, _args, 1);
     _serviceDecode(readOAQuestionApplicationObserveArguments, _payload, 1);
     const _request = _serviceRequest("abstraction.asks/application@1", "Observe", _payload);
-    const _reply = _serviceResponse(await this._transport.exchangeFrame(_request), "abstraction.asks/application@1", "Observe");
+    const _frame = await _serviceExchange(this._transport, _request, "abstraction.asks/application@1", "Observe", _payload);
+    const _reply = _serviceResponse(_frame, "abstraction.asks/application@1", "Observe");
     const _result = _serviceDecode(readOAQuestionApplicationObserveResult, _reply, 1);
     if ((_result.value.outcome === "pending" || _result.value.outcome === "answered") !== (_result.value.answer !== undefined && _result.value.answer !== null)) throw new ServiceError("invalid_result", "");
     return _result.value;
@@ -10810,7 +11381,8 @@ export class QuestionOperatorClient {
     const _payload = _serviceEncode(writeOAQuestionOperatorReadQuestionContentArguments, _args, 1);
     _serviceDecode(readOAQuestionOperatorReadQuestionContentArguments, _payload, 1);
     const _request = _serviceRequest("abstraction.asks/operator@1", "ReadQuestionContent", _payload);
-    const _reply = _serviceResponse(await this._transport.exchangeFrame(_request), "abstraction.asks/operator@1", "ReadQuestionContent");
+    const _frame = await _serviceExchange(this._transport, _request, "abstraction.asks/operator@1", "ReadQuestionContent", _payload);
+    const _reply = _serviceResponse(_frame, "abstraction.asks/operator@1", "ReadQuestionContent");
     const _result = _serviceDecode(readOAQuestionOperatorReadQuestionContentResult, _reply, 1);
     return _result.value;
   }
@@ -10823,7 +11395,8 @@ export class QuestionOperatorClient {
     const _payload = _serviceEncode(writeOAQuestionOperatorListAnswerContentsArguments, _args, 1);
     _serviceDecode(readOAQuestionOperatorListAnswerContentsArguments, _payload, 1);
     const _request = _serviceRequest("abstraction.asks/operator@1", "ListAnswerContents", _payload);
-    const _reply = _serviceResponse(await this._transport.exchangeFrame(_request), "abstraction.asks/operator@1", "ListAnswerContents");
+    const _frame = await _serviceExchange(this._transport, _request, "abstraction.asks/operator@1", "ListAnswerContents", _payload);
+    const _reply = _serviceResponse(_frame, "abstraction.asks/operator@1", "ListAnswerContents");
     const _result = _serviceDecode(readOAQuestionOperatorListAnswerContentsResult, _reply, 1);
     return _result.value;
   }
@@ -10836,7 +11409,8 @@ export class QuestionOperatorClient {
     const _payload = _serviceEncode(writeOAQuestionOperatorListChoicesArguments, _args, 1);
     _serviceDecode(readOAQuestionOperatorListChoicesArguments, _payload, 1);
     const _request = _serviceRequest("abstraction.asks/operator@1", "ListChoices", _payload);
-    const _reply = _serviceResponse(await this._transport.exchangeFrame(_request), "abstraction.asks/operator@1", "ListChoices");
+    const _frame = await _serviceExchange(this._transport, _request, "abstraction.asks/operator@1", "ListChoices", _payload);
+    const _reply = _serviceResponse(_frame, "abstraction.asks/operator@1", "ListChoices");
     const _result = _serviceDecode(readOAQuestionOperatorListChoicesResult, _reply, 1);
     return _result.value;
   }
@@ -10848,7 +11422,8 @@ export class QuestionOperatorClient {
     const _payload = _serviceEncode(writeOAQuestionOperatorReadChoiceArguments, _args, 1);
     _serviceDecode(readOAQuestionOperatorReadChoiceArguments, _payload, 1);
     const _request = _serviceRequest("abstraction.asks/operator@1", "ReadChoice", _payload);
-    const _reply = _serviceResponse(await this._transport.exchangeFrame(_request), "abstraction.asks/operator@1", "ReadChoice");
+    const _frame = await _serviceExchange(this._transport, _request, "abstraction.asks/operator@1", "ReadChoice", _payload);
+    const _reply = _serviceResponse(_frame, "abstraction.asks/operator@1", "ReadChoice");
     const _result = _serviceDecode(readOAQuestionOperatorReadChoiceResult, _reply, 1);
     return _result.value;
   }
@@ -10862,7 +11437,8 @@ export class QuestionOperatorClient {
     const _payload = _serviceEncode(writeOAQuestionOperatorAnswerChoiceArguments, _args, 1);
     _serviceDecode(readOAQuestionOperatorAnswerChoiceArguments, _payload, 1);
     const _request = _serviceRequest("abstraction.asks/operator@1", "AnswerChoice", _payload);
-    const _reply = _serviceResponse(await this._transport.exchangeFrame(_request), "abstraction.asks/operator@1", "AnswerChoice");
+    const _frame = await _serviceExchange(this._transport, _request, "abstraction.asks/operator@1", "AnswerChoice", _payload);
+    const _reply = _serviceResponse(_frame, "abstraction.asks/operator@1", "AnswerChoice");
     const _result = _serviceDecode(readOAQuestionOperatorAnswerChoiceResult, _reply, 1);
     return _result.value;
   }
@@ -10874,7 +11450,8 @@ export class QuestionOperatorClient {
     const _payload = _serviceEncode(writeOAQuestionOperatorDismissChoiceArguments, _args, 1);
     _serviceDecode(readOAQuestionOperatorDismissChoiceArguments, _payload, 1);
     const _request = _serviceRequest("abstraction.asks/operator@1", "DismissChoice", _payload);
-    const _reply = _serviceResponse(await this._transport.exchangeFrame(_request), "abstraction.asks/operator@1", "DismissChoice");
+    const _frame = await _serviceExchange(this._transport, _request, "abstraction.asks/operator@1", "DismissChoice", _payload);
+    const _reply = _serviceResponse(_frame, "abstraction.asks/operator@1", "DismissChoice");
     const _result = _serviceDecode(readOAQuestionOperatorDismissChoiceResult, _reply, 1);
     return _result.value;
   }
@@ -10887,7 +11464,8 @@ export class QuestionOperatorClient {
     const _payload = _serviceEncode(writeOAQuestionOperatorListQuestionsArguments, _args, 1);
     _serviceDecode(readOAQuestionOperatorListQuestionsArguments, _payload, 1);
     const _request = _serviceRequest("abstraction.asks/operator@1", "ListQuestions", _payload);
-    const _reply = _serviceResponse(await this._transport.exchangeFrame(_request), "abstraction.asks/operator@1", "ListQuestions");
+    const _frame = await _serviceExchange(this._transport, _request, "abstraction.asks/operator@1", "ListQuestions", _payload);
+    const _reply = _serviceResponse(_frame, "abstraction.asks/operator@1", "ListQuestions");
     const _result = _serviceDecode(readOAQuestionOperatorListQuestionsResult, _reply, 1);
     return _result.value;
   }
@@ -10900,7 +11478,8 @@ export class QuestionOperatorClient {
     const _payload = _serviceEncode(writeOAQuestionOperatorAnswerQuestionArguments, _args, 1);
     _serviceDecode(readOAQuestionOperatorAnswerQuestionArguments, _payload, 1);
     const _request = _serviceRequest("abstraction.asks/operator@1", "AnswerQuestion", _payload);
-    const _reply = _serviceResponse(await this._transport.exchangeFrame(_request), "abstraction.asks/operator@1", "AnswerQuestion");
+    const _frame = await _serviceExchange(this._transport, _request, "abstraction.asks/operator@1", "AnswerQuestion", _payload);
+    const _reply = _serviceResponse(_frame, "abstraction.asks/operator@1", "AnswerQuestion");
     const _result = _serviceDecode(readOAQuestionOperatorAnswerQuestionResult, _reply, 1);
     return _result.value;
   }
@@ -10912,7 +11491,8 @@ export class QuestionOperatorClient {
     const _payload = _serviceEncode(writeOAQuestionOperatorRetireQuestionArguments, _args, 1);
     _serviceDecode(readOAQuestionOperatorRetireQuestionArguments, _payload, 1);
     const _request = _serviceRequest("abstraction.asks/operator@1", "RetireQuestion", _payload);
-    const _reply = _serviceResponse(await this._transport.exchangeFrame(_request), "abstraction.asks/operator@1", "RetireQuestion");
+    const _frame = await _serviceExchange(this._transport, _request, "abstraction.asks/operator@1", "RetireQuestion", _payload);
+    const _reply = _serviceResponse(_frame, "abstraction.asks/operator@1", "RetireQuestion");
     const _result = _serviceDecode(readOAQuestionOperatorRetireQuestionResult, _reply, 1);
     return _result.value;
   }
@@ -10924,7 +11504,8 @@ export class QuestionOperatorClient {
     const _payload = _serviceEncode(writeOAQuestionOperatorReadAttributedQuestionArguments, _args, 1);
     _serviceDecode(readOAQuestionOperatorReadAttributedQuestionArguments, _payload, 1);
     const _request = _serviceRequest("abstraction.asks/operator@1", "ReadAttributedQuestion", _payload);
-    const _reply = _serviceResponse(await this._transport.exchangeFrame(_request), "abstraction.asks/operator@1", "ReadAttributedQuestion");
+    const _frame = await _serviceExchange(this._transport, _request, "abstraction.asks/operator@1", "ReadAttributedQuestion", _payload);
+    const _reply = _serviceResponse(_frame, "abstraction.asks/operator@1", "ReadAttributedQuestion");
     const _result = _serviceDecode(readOAQuestionOperatorReadAttributedQuestionResult, _reply, 1);
     return _result.value;
   }
@@ -10936,7 +11517,8 @@ export class QuestionOperatorClient {
     const _payload = _serviceEncode(writeOAQuestionOperatorReadChoiceDetailsArguments, _args, 1);
     _serviceDecode(readOAQuestionOperatorReadChoiceDetailsArguments, _payload, 1);
     const _request = _serviceRequest("abstraction.asks/operator@1", "ReadChoiceDetails", _payload);
-    const _reply = _serviceResponse(await this._transport.exchangeFrame(_request), "abstraction.asks/operator@1", "ReadChoiceDetails");
+    const _frame = await _serviceExchange(this._transport, _request, "abstraction.asks/operator@1", "ReadChoiceDetails", _payload);
+    const _reply = _serviceResponse(_frame, "abstraction.asks/operator@1", "ReadChoiceDetails");
     const _result = _serviceDecode(readOAQuestionOperatorReadChoiceDetailsResult, _reply, 1);
     return _result.value;
   }
@@ -10948,7 +11530,8 @@ export class QuestionOperatorClient {
     const _payload = _serviceEncode(writeOAQuestionOperatorReadQuestionAskerArguments, _args, 1);
     _serviceDecode(readOAQuestionOperatorReadQuestionAskerArguments, _payload, 1);
     const _request = _serviceRequest("abstraction.asks/operator@1", "ReadQuestionAsker", _payload);
-    const _reply = _serviceResponse(await this._transport.exchangeFrame(_request), "abstraction.asks/operator@1", "ReadQuestionAsker");
+    const _frame = await _serviceExchange(this._transport, _request, "abstraction.asks/operator@1", "ReadQuestionAsker", _payload);
+    const _reply = _serviceResponse(_frame, "abstraction.asks/operator@1", "ReadQuestionAsker");
     const _result = _serviceDecode(readOAQuestionOperatorReadQuestionAskerResult, _reply, 1);
     return _result.value;
   }
@@ -10961,7 +11544,8 @@ export class QuestionOperatorClient {
     const _payload = _serviceEncode(writeOAQuestionOperatorAnswerQuestionIfPendingArguments, _args, 1);
     _serviceDecode(readOAQuestionOperatorAnswerQuestionIfPendingArguments, _payload, 1);
     const _request = _serviceRequest("abstraction.asks/operator@1", "AnswerQuestionIfPending", _payload);
-    const _reply = _serviceResponse(await this._transport.exchangeFrame(_request), "abstraction.asks/operator@1", "AnswerQuestionIfPending");
+    const _frame = await _serviceExchange(this._transport, _request, "abstraction.asks/operator@1", "AnswerQuestionIfPending", _payload);
+    const _reply = _serviceResponse(_frame, "abstraction.asks/operator@1", "AnswerQuestionIfPending");
     const _result = _serviceDecode(readOAQuestionOperatorAnswerQuestionIfPendingResult, _reply, 1);
     return _result.value;
   }
@@ -10974,9 +11558,32 @@ export class QuestionOperatorClient {
     const _payload = _serviceEncode(writeOAQuestionOperatorListAnswersArguments, _args, 1);
     _serviceDecode(readOAQuestionOperatorListAnswersArguments, _payload, 1);
     const _request = _serviceRequest("abstraction.asks/operator@1", "ListAnswers", _payload);
-    const _reply = _serviceResponse(await this._transport.exchangeFrame(_request), "abstraction.asks/operator@1", "ListAnswers");
+    const _frame = await _serviceExchange(this._transport, _request, "abstraction.asks/operator@1", "ListAnswers", _payload);
+    const _reply = _serviceResponse(_frame, "abstraction.asks/operator@1", "ListAnswers");
     const _result = _serviceDecode(readOAQuestionOperatorListAnswersResult, _reply, 1);
     return _result.value;
+  }
+
+  async observe(cursor, waitMs) {
+    const _args = newOAQuestionOperatorObserveArguments();
+    _args.cursor = cursor;
+    _args.waitMs = waitMs;
+    _serviceCheck("OAQuestionOperatorObserveArguments", _args);
+    const _payload = _serviceEncode(writeOAQuestionOperatorObserveArguments, _args, 1);
+    _serviceDecode(readOAQuestionOperatorObserveArguments, _payload, 1);
+    const _request = _serviceRequest("abstraction.asks/operator@1", "Observe", _payload);
+    const _frame = await _serviceExchange(this._transport, _request, "abstraction.asks/operator@1", "Observe", _payload);
+    const _reply = _serviceResponse(_frame, "abstraction.asks/operator@1", "Observe");
+    const _result = _serviceDecode(readOAQuestionOperatorObserveResult, _reply, 1);
+    return _result.value;
+  }
+
+  observePages(cursor, waitMs) {
+    if (typeof waitMs!=="bigint" || waitMs < 0n || waitMs > 30000n) throw new RangeError("observe wait_ms is 0..30000");
+    const _observeClient=this; let _observeTail=Promise.resolve(), _observeClosed=false;
+    return { [Symbol.asyncIterator]() { return this; },
+      next() { const _observePending=_observeTail.then(async()=>{ if(_observeClosed)return {done:true,value:undefined}; const _observePage=await _observeClient.observe(cursor, waitMs); cursor=_observePage["next"];return {done:false,value:_observePage}; }); _observeTail=_observePending.catch(()=>{});return _observePending; },
+      async return() { _observeClosed=true;return {done:true,value:undefined}; } };
   }
 }
 export const QuestionOperatorService = Object.freeze({wireName:"abstraction.asks/operator@1",Client:QuestionOperatorClient});
@@ -10991,7 +11598,8 @@ export class ChoiceApplicationClient {
     const _payload = _serviceEncode(writeOAChoiceApplicationAskArguments, _args, 1);
     _serviceDecode(readOAChoiceApplicationAskArguments, _payload, 1);
     const _request = _serviceRequest("abstraction.asks/application@2", "Ask", _payload);
-    const _reply = _serviceResponse(await this._transport.exchangeFrame(_request), "abstraction.asks/application@2", "Ask");
+    const _frame = await _serviceExchange(this._transport, _request, "abstraction.asks/application@2", "Ask", _payload);
+    const _reply = _serviceResponse(_frame, "abstraction.asks/application@2", "Ask");
     const _result = _serviceDecode(readOAChoiceApplicationAskResult, _reply, 1);
     return _result.value;
   }
@@ -11004,7 +11612,8 @@ export class ChoiceApplicationClient {
     const _payload = _serviceEncode(writeOAChoiceApplicationObserveArguments, _args, 1);
     _serviceDecode(readOAChoiceApplicationObserveArguments, _payload, 1);
     const _request = _serviceRequest("abstraction.asks/application@2", "Observe", _payload);
-    const _reply = _serviceResponse(await this._transport.exchangeFrame(_request), "abstraction.asks/application@2", "Observe");
+    const _frame = await _serviceExchange(this._transport, _request, "abstraction.asks/application@2", "Observe", _payload);
+    const _reply = _serviceResponse(_frame, "abstraction.asks/application@2", "Observe");
     const _result = _serviceDecode(readOAChoiceApplicationObserveResult, _reply, 1);
     return _result.value;
   }
@@ -11018,7 +11627,8 @@ export class ChoiceApplicationClient {
     const _payload = _serviceEncode(writeOAChoiceApplicationAnswerArguments, _args, 1);
     _serviceDecode(readOAChoiceApplicationAnswerArguments, _payload, 1);
     const _request = _serviceRequest("abstraction.asks/application@2", "Answer", _payload);
-    const _reply = _serviceResponse(await this._transport.exchangeFrame(_request), "abstraction.asks/application@2", "Answer");
+    const _frame = await _serviceExchange(this._transport, _request, "abstraction.asks/application@2", "Answer", _payload);
+    const _reply = _serviceResponse(_frame, "abstraction.asks/application@2", "Answer");
     const _result = _serviceDecode(readOAChoiceApplicationAnswerResult, _reply, 1);
     return _result.value;
   }
@@ -11030,7 +11640,8 @@ export class ChoiceApplicationClient {
     const _payload = _serviceEncode(writeOAChoiceApplicationDismissArguments, _args, 1);
     _serviceDecode(readOAChoiceApplicationDismissArguments, _payload, 1);
     const _request = _serviceRequest("abstraction.asks/application@2", "Dismiss", _payload);
-    const _reply = _serviceResponse(await this._transport.exchangeFrame(_request), "abstraction.asks/application@2", "Dismiss");
+    const _frame = await _serviceExchange(this._transport, _request, "abstraction.asks/application@2", "Dismiss", _payload);
+    const _reply = _serviceResponse(_frame, "abstraction.asks/application@2", "Dismiss");
     const _result = _serviceDecode(readOAChoiceApplicationDismissResult, _reply, 1);
     return _result.value;
   }
@@ -11043,7 +11654,8 @@ export class ChoiceApplicationClient {
     const _payload = _serviceEncode(writeOAChoiceApplicationShareChoiceArguments, _args, 1);
     _serviceDecode(readOAChoiceApplicationShareChoiceArguments, _payload, 1);
     const _request = _serviceRequest("abstraction.asks/application@2", "ShareChoice", _payload);
-    const _reply = _serviceResponse(await this._transport.exchangeFrame(_request), "abstraction.asks/application@2", "ShareChoice");
+    const _frame = await _serviceExchange(this._transport, _request, "abstraction.asks/application@2", "ShareChoice", _payload);
+    const _reply = _serviceResponse(_frame, "abstraction.asks/application@2", "ShareChoice");
     const _result = _serviceDecode(readOAChoiceApplicationShareChoiceResult, _reply, 1);
     return _result.value;
   }
@@ -11056,7 +11668,8 @@ export class ChoiceApplicationClient {
     const _payload = _serviceEncode(writeOAChoiceApplicationAcknowledgeArguments, _args, 1);
     _serviceDecode(readOAChoiceApplicationAcknowledgeArguments, _payload, 1);
     const _request = _serviceRequest("abstraction.asks/application@2", "Acknowledge", _payload);
-    const _reply = _serviceResponse(await this._transport.exchangeFrame(_request), "abstraction.asks/application@2", "Acknowledge");
+    const _frame = await _serviceExchange(this._transport, _request, "abstraction.asks/application@2", "Acknowledge", _payload);
+    const _reply = _serviceResponse(_frame, "abstraction.asks/application@2", "Acknowledge");
     const _result = _serviceDecode(readOAChoiceApplicationAcknowledgeResult, _reply, 1);
     return _result.value;
   }
@@ -11074,7 +11687,8 @@ export class QuestionResponderClient {
     const _payload = _serviceEncode(writeOAQuestionResponderListAnswerableArguments, _args, 1);
     _serviceDecode(readOAQuestionResponderListAnswerableArguments, _payload, 1);
     const _request = _serviceRequest("abstraction.asks/responder@1", "ListAnswerable", _payload);
-    const _reply = _serviceResponse(await this._transport.exchangeFrame(_request), "abstraction.asks/responder@1", "ListAnswerable");
+    const _frame = await _serviceExchange(this._transport, _request, "abstraction.asks/responder@1", "ListAnswerable", _payload);
+    const _reply = _serviceResponse(_frame, "abstraction.asks/responder@1", "ListAnswerable");
     const _result = _serviceDecode(readOAQuestionResponderListAnswerableResult, _reply, 1);
     return _result.value;
   }
@@ -11087,7 +11701,8 @@ export class QuestionResponderClient {
     const _payload = _serviceEncode(writeOAQuestionResponderAnswerArguments, _args, 1);
     _serviceDecode(readOAQuestionResponderAnswerArguments, _payload, 1);
     const _request = _serviceRequest("abstraction.asks/responder@1", "Answer", _payload);
-    const _reply = _serviceResponse(await this._transport.exchangeFrame(_request), "abstraction.asks/responder@1", "Answer");
+    const _frame = await _serviceExchange(this._transport, _request, "abstraction.asks/responder@1", "Answer", _payload);
+    const _reply = _serviceResponse(_frame, "abstraction.asks/responder@1", "Answer");
     const _result = _serviceDecode(readOAQuestionResponderAnswerResult, _reply, 1);
     return _result.value;
   }
@@ -11100,7 +11715,8 @@ export class QuestionResponderClient {
     const _payload = _serviceEncode(writeOAQuestionResponderListChoicesArguments, _args, 1);
     _serviceDecode(readOAQuestionResponderListChoicesArguments, _payload, 1);
     const _request = _serviceRequest("abstraction.asks/responder@1", "ListChoices", _payload);
-    const _reply = _serviceResponse(await this._transport.exchangeFrame(_request), "abstraction.asks/responder@1", "ListChoices");
+    const _frame = await _serviceExchange(this._transport, _request, "abstraction.asks/responder@1", "ListChoices", _payload);
+    const _reply = _serviceResponse(_frame, "abstraction.asks/responder@1", "ListChoices");
     const _result = _serviceDecode(readOAQuestionResponderListChoicesResult, _reply, 1);
     return _result.value;
   }
@@ -11111,7 +11727,8 @@ export class QuestionResponderClient {
     const _payload = _serviceEncode(writeOAQuestionResponderRequestAnsweringArguments, _args, 1);
     _serviceDecode(readOAQuestionResponderRequestAnsweringArguments, _payload, 1);
     const _request = _serviceRequest("abstraction.asks/responder@1", "RequestAnswering", _payload);
-    const _reply = _serviceResponse(await this._transport.exchangeFrame(_request), "abstraction.asks/responder@1", "RequestAnswering");
+    const _frame = await _serviceExchange(this._transport, _request, "abstraction.asks/responder@1", "RequestAnswering", _payload);
+    const _reply = _serviceResponse(_frame, "abstraction.asks/responder@1", "RequestAnswering");
     const _result = _serviceDecode(readOAQuestionResponderRequestAnsweringResult, _reply, 1);
     return _result.value;
   }
@@ -11124,7 +11741,8 @@ export class QuestionResponderClient {
     const _payload = _serviceEncode(writeOAQuestionResponderAnswerChoiceArguments, _args, 1);
     _serviceDecode(readOAQuestionResponderAnswerChoiceArguments, _payload, 1);
     const _request = _serviceRequest("abstraction.asks/responder@1", "AnswerChoice", _payload);
-    const _reply = _serviceResponse(await this._transport.exchangeFrame(_request), "abstraction.asks/responder@1", "AnswerChoice");
+    const _frame = await _serviceExchange(this._transport, _request, "abstraction.asks/responder@1", "AnswerChoice", _payload);
+    const _reply = _serviceResponse(_frame, "abstraction.asks/responder@1", "AnswerChoice");
     const _result = _serviceDecode(readOAQuestionResponderAnswerChoiceResult, _reply, 1);
     return _result.value;
   }
@@ -11141,7 +11759,8 @@ export class PermissionApplicationClient {
     const _payload = _serviceEncode(writeOAPermissionApplicationRequestArguments, _args, 1);
     _serviceDecode(readOAPermissionApplicationRequestArguments, _payload, 1);
     const _request = _serviceRequest("abstraction.asks/permission@1", "Request", _payload);
-    const _reply = _serviceResponse(await this._transport.exchangeFrame(_request), "abstraction.asks/permission@1", "Request");
+    const _frame = await _serviceExchange(this._transport, _request, "abstraction.asks/permission@1", "Request", _payload);
+    const _reply = _serviceResponse(_frame, "abstraction.asks/permission@1", "Request");
     const _result = _serviceDecode(readOAPermissionApplicationRequestResult, _reply, 1);
     if ((_result.value.outcome === "pending" || _result.value.outcome === "answered") !== (_result.value.answer !== undefined && _result.value.answer !== null)) throw new ServiceError("invalid_result", "");
     return _result.value;
@@ -11155,7 +11774,8 @@ export class PermissionApplicationClient {
     const _payload = _serviceEncode(writeOAPermissionApplicationObserveArguments, _args, 1);
     _serviceDecode(readOAPermissionApplicationObserveArguments, _payload, 1);
     const _request = _serviceRequest("abstraction.asks/permission@1", "Observe", _payload);
-    const _reply = _serviceResponse(await this._transport.exchangeFrame(_request), "abstraction.asks/permission@1", "Observe");
+    const _frame = await _serviceExchange(this._transport, _request, "abstraction.asks/permission@1", "Observe", _payload);
+    const _reply = _serviceResponse(_frame, "abstraction.asks/permission@1", "Observe");
     const _result = _serviceDecode(readOAPermissionApplicationObserveResult, _reply, 1);
     if ((_result.value.outcome === "pending" || _result.value.outcome === "answered") !== (_result.value.answer !== undefined && _result.value.answer !== null)) throw new ServiceError("invalid_result", "");
     return _result.value;
@@ -11169,7 +11789,8 @@ export class PermissionApplicationClient {
     const _payload = _serviceEncode(writeOAPermissionApplicationObserveQuestionArguments, _args, 1);
     _serviceDecode(readOAPermissionApplicationObserveQuestionArguments, _payload, 1);
     const _request = _serviceRequest("abstraction.asks/permission@1", "ObserveQuestion", _payload);
-    const _reply = _serviceResponse(await this._transport.exchangeFrame(_request), "abstraction.asks/permission@1", "ObserveQuestion");
+    const _frame = await _serviceExchange(this._transport, _request, "abstraction.asks/permission@1", "ObserveQuestion", _payload);
+    const _reply = _serviceResponse(_frame, "abstraction.asks/permission@1", "ObserveQuestion");
     const _result = _serviceDecode(readOAPermissionApplicationObserveQuestionResult, _reply, 1);
     return _result.value;
   }
@@ -11187,7 +11808,8 @@ export class PermissionOperatorClient {
     const _payload = _serviceEncode(writeOAPermissionOperatorListPermissionsArguments, _args, 1);
     _serviceDecode(readOAPermissionOperatorListPermissionsArguments, _payload, 1);
     const _request = _serviceRequest("abstraction.asks/permission-operator@1", "ListPermissions", _payload);
-    const _reply = _serviceResponse(await this._transport.exchangeFrame(_request), "abstraction.asks/permission-operator@1", "ListPermissions");
+    const _frame = await _serviceExchange(this._transport, _request, "abstraction.asks/permission-operator@1", "ListPermissions", _payload);
+    const _reply = _serviceResponse(_frame, "abstraction.asks/permission-operator@1", "ListPermissions");
     const _result = _serviceDecode(readOAPermissionOperatorListPermissionsResult, _reply, 1);
     return _result.value;
   }
@@ -11199,7 +11821,8 @@ export class PermissionOperatorClient {
     const _payload = _serviceEncode(writeOAPermissionOperatorReadPermissionDetailsArguments, _args, 1);
     _serviceDecode(readOAPermissionOperatorReadPermissionDetailsArguments, _payload, 1);
     const _request = _serviceRequest("abstraction.asks/permission-operator@1", "ReadPermissionDetails", _payload);
-    const _reply = _serviceResponse(await this._transport.exchangeFrame(_request), "abstraction.asks/permission-operator@1", "ReadPermissionDetails");
+    const _frame = await _serviceExchange(this._transport, _request, "abstraction.asks/permission-operator@1", "ReadPermissionDetails", _payload);
+    const _reply = _serviceResponse(_frame, "abstraction.asks/permission-operator@1", "ReadPermissionDetails");
     const _result = _serviceDecode(readOAPermissionOperatorReadPermissionDetailsResult, _reply, 1);
     return _result.value;
   }
@@ -11212,7 +11835,8 @@ export class PermissionOperatorClient {
     const _payload = _serviceEncode(writeOAPermissionOperatorAnswerPermissionIfPendingArguments, _args, 1);
     _serviceDecode(readOAPermissionOperatorAnswerPermissionIfPendingArguments, _payload, 1);
     const _request = _serviceRequest("abstraction.asks/permission-operator@1", "AnswerPermissionIfPending", _payload);
-    const _reply = _serviceResponse(await this._transport.exchangeFrame(_request), "abstraction.asks/permission-operator@1", "AnswerPermissionIfPending");
+    const _frame = await _serviceExchange(this._transport, _request, "abstraction.asks/permission-operator@1", "AnswerPermissionIfPending", _payload);
+    const _reply = _serviceResponse(_frame, "abstraction.asks/permission-operator@1", "AnswerPermissionIfPending");
     const _result = _serviceDecode(readOAPermissionOperatorAnswerPermissionIfPendingResult, _reply, 1);
     return _result.value;
   }
@@ -11229,7 +11853,8 @@ export class NotificationApplicationClient {
     const _payload = _serviceEncode(writeOANotificationApplicationPostArguments, _args, 1);
     _serviceDecode(readOANotificationApplicationPostArguments, _payload, 1);
     const _request = _serviceRequest("abstraction.asks/notification@1", "Post", _payload);
-    const _reply = _serviceResponse(await this._transport.exchangeFrame(_request), "abstraction.asks/notification@1", "Post");
+    const _frame = await _serviceExchange(this._transport, _request, "abstraction.asks/notification@1", "Post", _payload);
+    const _reply = _serviceResponse(_frame, "abstraction.asks/notification@1", "Post");
     const _result = _serviceDecode(readOANotificationApplicationPostResult, _reply, 1);
     return _result.value;
   }
@@ -11242,7 +11867,8 @@ export class NotificationApplicationClient {
     const _payload = _serviceEncode(writeOANotificationApplicationObserveArguments, _args, 1);
     _serviceDecode(readOANotificationApplicationObserveArguments, _payload, 1);
     const _request = _serviceRequest("abstraction.asks/notification@1", "Observe", _payload);
-    const _reply = _serviceResponse(await this._transport.exchangeFrame(_request), "abstraction.asks/notification@1", "Observe");
+    const _frame = await _serviceExchange(this._transport, _request, "abstraction.asks/notification@1", "Observe", _payload);
+    const _reply = _serviceResponse(_frame, "abstraction.asks/notification@1", "Observe");
     const _result = _serviceDecode(readOANotificationApplicationObserveResult, _reply, 1);
     return _result.value;
   }
@@ -11254,7 +11880,8 @@ export class NotificationApplicationClient {
     const _payload = _serviceEncode(writeOANotificationApplicationWithdrawArguments, _args, 1);
     _serviceDecode(readOANotificationApplicationWithdrawArguments, _payload, 1);
     const _request = _serviceRequest("abstraction.asks/notification@1", "Withdraw", _payload);
-    const _reply = _serviceResponse(await this._transport.exchangeFrame(_request), "abstraction.asks/notification@1", "Withdraw");
+    const _frame = await _serviceExchange(this._transport, _request, "abstraction.asks/notification@1", "Withdraw", _payload);
+    const _reply = _serviceResponse(_frame, "abstraction.asks/notification@1", "Withdraw");
     const _result = _serviceDecode(readOANotificationApplicationWithdrawResult, _reply, 1);
     return _result.value;
   }
@@ -11267,7 +11894,8 @@ export class NotificationApplicationClient {
     const _payload = _serviceEncode(writeOANotificationApplicationAcknowledgeArguments, _args, 1);
     _serviceDecode(readOANotificationApplicationAcknowledgeArguments, _payload, 1);
     const _request = _serviceRequest("abstraction.asks/notification@1", "Acknowledge", _payload);
-    const _reply = _serviceResponse(await this._transport.exchangeFrame(_request), "abstraction.asks/notification@1", "Acknowledge");
+    const _frame = await _serviceExchange(this._transport, _request, "abstraction.asks/notification@1", "Acknowledge", _payload);
+    const _reply = _serviceResponse(_frame, "abstraction.asks/notification@1", "Acknowledge");
     const _result = _serviceDecode(readOANotificationApplicationAcknowledgeResult, _reply, 1);
     return _result.value;
   }
@@ -11285,7 +11913,8 @@ export class NotificationOperatorClient {
     const _payload = _serviceEncode(writeOANotificationOperatorListNotificationsArguments, _args, 1);
     _serviceDecode(readOANotificationOperatorListNotificationsArguments, _payload, 1);
     const _request = _serviceRequest("abstraction.asks/notification-operator@1", "ListNotifications", _payload);
-    const _reply = _serviceResponse(await this._transport.exchangeFrame(_request), "abstraction.asks/notification-operator@1", "ListNotifications");
+    const _frame = await _serviceExchange(this._transport, _request, "abstraction.asks/notification-operator@1", "ListNotifications", _payload);
+    const _reply = _serviceResponse(_frame, "abstraction.asks/notification-operator@1", "ListNotifications");
     const _result = _serviceDecode(readOANotificationOperatorListNotificationsResult, _reply, 1);
     return _result.value;
   }
@@ -11297,7 +11926,8 @@ export class NotificationOperatorClient {
     const _payload = _serviceEncode(writeOANotificationOperatorReadNotificationArguments, _args, 1);
     _serviceDecode(readOANotificationOperatorReadNotificationArguments, _payload, 1);
     const _request = _serviceRequest("abstraction.asks/notification-operator@1", "ReadNotification", _payload);
-    const _reply = _serviceResponse(await this._transport.exchangeFrame(_request), "abstraction.asks/notification-operator@1", "ReadNotification");
+    const _frame = await _serviceExchange(this._transport, _request, "abstraction.asks/notification-operator@1", "ReadNotification", _payload);
+    const _reply = _serviceResponse(_frame, "abstraction.asks/notification-operator@1", "ReadNotification");
     const _result = _serviceDecode(readOANotificationOperatorReadNotificationResult, _reply, 1);
     return _result.value;
   }
@@ -11311,7 +11941,8 @@ export class NotificationOperatorClient {
     const _payload = _serviceEncode(writeOANotificationOperatorActArguments, _args, 1);
     _serviceDecode(readOANotificationOperatorActArguments, _payload, 1);
     const _request = _serviceRequest("abstraction.asks/notification-operator@1", "Act", _payload);
-    const _reply = _serviceResponse(await this._transport.exchangeFrame(_request), "abstraction.asks/notification-operator@1", "Act");
+    const _frame = await _serviceExchange(this._transport, _request, "abstraction.asks/notification-operator@1", "Act", _payload);
+    const _reply = _serviceResponse(_frame, "abstraction.asks/notification-operator@1", "Act");
     const _result = _serviceDecode(readOANotificationOperatorActResult, _reply, 1);
     return _result.value;
   }
@@ -11323,7 +11954,8 @@ export class NotificationOperatorClient {
     const _payload = _serviceEncode(writeOANotificationOperatorDismissArguments, _args, 1);
     _serviceDecode(readOANotificationOperatorDismissArguments, _payload, 1);
     const _request = _serviceRequest("abstraction.asks/notification-operator@1", "Dismiss", _payload);
-    const _reply = _serviceResponse(await this._transport.exchangeFrame(_request), "abstraction.asks/notification-operator@1", "Dismiss");
+    const _frame = await _serviceExchange(this._transport, _request, "abstraction.asks/notification-operator@1", "Dismiss", _payload);
+    const _reply = _serviceResponse(_frame, "abstraction.asks/notification-operator@1", "Dismiss");
     const _result = _serviceDecode(readOANotificationOperatorDismissResult, _reply, 1);
     return _result.value;
   }
@@ -11335,7 +11967,8 @@ export class NotificationOperatorClient {
     const _payload = _serviceEncode(writeOANotificationOperatorWithdrawProgramArguments, _args, 1);
     _serviceDecode(readOANotificationOperatorWithdrawProgramArguments, _payload, 1);
     const _request = _serviceRequest("abstraction.asks/notification-operator@1", "WithdrawProgram", _payload);
-    const _reply = _serviceResponse(await this._transport.exchangeFrame(_request), "abstraction.asks/notification-operator@1", "WithdrawProgram");
+    const _frame = await _serviceExchange(this._transport, _request, "abstraction.asks/notification-operator@1", "WithdrawProgram", _payload);
+    const _reply = _serviceResponse(_frame, "abstraction.asks/notification-operator@1", "WithdrawProgram");
     const _result = _serviceDecode(readOANotificationOperatorWithdrawProgramResult, _reply, 1);
     return _result.value;
   }
@@ -11348,12 +11981,114 @@ export class NotificationOperatorClient {
     const _payload = _serviceEncode(writeOANotificationOperatorListNotifiersArguments, _args, 1);
     _serviceDecode(readOANotificationOperatorListNotifiersArguments, _payload, 1);
     const _request = _serviceRequest("abstraction.asks/notification-operator@1", "ListNotifiers", _payload);
-    const _reply = _serviceResponse(await this._transport.exchangeFrame(_request), "abstraction.asks/notification-operator@1", "ListNotifiers");
+    const _frame = await _serviceExchange(this._transport, _request, "abstraction.asks/notification-operator@1", "ListNotifiers", _payload);
+    const _reply = _serviceResponse(_frame, "abstraction.asks/notification-operator@1", "ListNotifiers");
     const _result = _serviceDecode(readOANotificationOperatorListNotifiersResult, _reply, 1);
     return _result.value;
   }
+
+  async observe(cursor, waitMs) {
+    const _args = newOANotificationOperatorObserveArguments();
+    _args.cursor = cursor;
+    _args.waitMs = waitMs;
+    _serviceCheck("OANotificationOperatorObserveArguments", _args);
+    const _payload = _serviceEncode(writeOANotificationOperatorObserveArguments, _args, 1);
+    _serviceDecode(readOANotificationOperatorObserveArguments, _payload, 1);
+    const _request = _serviceRequest("abstraction.asks/notification-operator@1", "Observe", _payload);
+    const _frame = await _serviceExchange(this._transport, _request, "abstraction.asks/notification-operator@1", "Observe", _payload);
+    const _reply = _serviceResponse(_frame, "abstraction.asks/notification-operator@1", "Observe");
+    const _result = _serviceDecode(readOANotificationOperatorObserveResult, _reply, 1);
+    return _result.value;
+  }
+
+  observePages(cursor, waitMs) {
+    if (typeof waitMs!=="bigint" || waitMs < 0n || waitMs > 30000n) throw new RangeError("observe wait_ms is 0..30000");
+    const _observeClient=this; let _observeTail=Promise.resolve(), _observeClosed=false;
+    return { [Symbol.asyncIterator]() { return this; },
+      next() { const _observePending=_observeTail.then(async()=>{ if(_observeClosed)return {done:true,value:undefined}; const _observePage=await _observeClient.observe(cursor, waitMs); cursor=_observePage["next"];return {done:false,value:_observePage}; }); _observeTail=_observePending.catch(()=>{});return _observePending; },
+      async return() { _observeClosed=true;return {done:true,value:undefined}; } };
+  }
 }
 export const NotificationOperatorService = Object.freeze({wireName:"abstraction.asks/notification-operator@1",Client:NotificationOperatorClient});
+
+/** A fresh key for the keyed methods of abstraction.asks/application@1, abstraction.asks/application@2, abstraction.asks/permission@1, abstraction.asks/notification@1: 32 base64url characters from 24 random bytes. Keep the key to retry the same request; a new operation needs a new key. */
+export function newIdempotencyKey() {
+  const nonce = globalThis.crypto.getRandomValues(new Uint8Array(24));
+  const text = btoa(String.fromCharCode(...nonce)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  return text;
+}
+
+/** The contract identity resolveAsksApplication requests. */
+export const asksApplicationContract = "abstraction.asks/application@1";
+/** Bind abstraction.asks/application@1 through a facade Machine. Application-side human question admission and observation. */
+export async function resolveAsksApplication(machine, options = {}) {
+  const {guarantees = [], scope = 'any'} = options;
+  const binding = await machine.resolveService(asksApplicationContract, {guarantees, scope, waitMs: 30000});
+  return new QuestionApplicationClient(binding);
+}
+
+/** The contract identity resolveAsksOperator requests. */
+export const asksOperatorContract = "abstraction.asks/operator@1";
+/** Bind abstraction.asks/operator@1 through a facade Machine. [Host](https://openabstractions.github.io/reference.html#concept-asks.application-host) must explicitly authorize the receiving operator; requests contain no credentials, authority claims or provider paths. */
+export async function resolveAsksOperator(machine, options = {}) {
+  const {guarantees = [], scope = 'any'} = options;
+  const binding = await machine.resolveService(asksOperatorContract, {guarantees, scope, waitMs: 30000});
+  return new QuestionOperatorClient(binding);
+}
+
+/** The contract identity resolveAsksApplicationV2 requests. */
+export const asksApplicationV2Contract = "abstraction.asks/application@2";
+/** Bind abstraction.asks/application@2 through a facade Machine. Caller-bound ordinary application choices with explicit pending and replay deadlines, verified attribution and isolated bounded retention. */
+export async function resolveAsksApplicationV2(machine, options = {}) {
+  const {guarantees = [], scope = 'any'} = options;
+  const binding = await machine.resolveService(asksApplicationV2Contract, {guarantees, scope, waitMs: 30000});
+  return new ChoiceApplicationClient(binding);
+}
+
+/** The contract identity resolveAsksResponder requests. */
+export const asksResponderContract = "abstraction.asks/responder@1";
+/** Bind abstraction.asks/responder@1 through a facade Machine. Narrow delegated first-use answering, and answering of ordinary choices applications share with an assistant. */
+export async function resolveAsksResponder(machine, options = {}) {
+  const {guarantees = [], scope = 'any'} = options;
+  const binding = await machine.resolveService(asksResponderContract, {guarantees, scope});
+  return new QuestionResponderClient(binding);
+}
+
+/** The contract identity resolveAsksPermission requests. */
+export const asksPermissionContract = "abstraction.asks/permission@1";
+/** Bind abstraction.asks/permission@1 through a facade Machine. Native caller-bound OA permission requests under compiled served definitions and supported first-use selectors, current explicit-block checks and Book quota/replay/refusal pacing. */
+export async function resolveAsksPermission(machine, options = {}) {
+  const {guarantees = [], scope = 'any'} = options;
+  const binding = await machine.resolveService(asksPermissionContract, {guarantees, scope, waitMs: 30000});
+  return new PermissionApplicationClient(binding);
+}
+
+/** The contract identity resolveAsksPermissionOperator requests. */
+export const asksPermissionOperatorContract = "abstraction.asks/permission-operator@1";
+/** Bind abstraction.asks/permission-operator@1 through a facade Machine. Explicitly authorized operator reading and conditional answering of immutable typed OA permission occurrences. */
+export async function resolveAsksPermissionOperator(machine, options = {}) {
+  const {guarantees = [], scope = 'any'} = options;
+  const binding = await machine.resolveService(asksPermissionOperatorContract, {guarantees, scope});
+  return new PermissionOperatorClient(binding);
+}
+
+/** The contract identity resolveAsksNotification requests. */
+export const asksNotificationContract = "abstraction.asks/notification@1";
+/** Bind abstraction.asks/notification@1 through a facade Machine. Caller-bound application notifications whose actions the service holds after the poster exits (ASK-N1..N7). */
+export async function resolveAsksNotification(machine, options = {}) {
+  const {guarantees = [], scope = 'any'} = options;
+  const binding = await machine.resolveService(asksNotificationContract, {guarantees, scope, waitMs: 30000});
+  return new NotificationApplicationClient(binding);
+}
+
+/** The contract identity resolveAsksNotificationOperator requests. */
+export const asksNotificationOperatorContract = "abstraction.asks/notification-operator@1";
+/** Bind abstraction.asks/notification-operator@1 through a facade Machine. Explicitly authorized presentation, action recording, dismissal and audit of application notifications. */
+export async function resolveAsksNotificationOperator(machine, options = {}) {
+  const {guarantees = [], scope = 'any'} = options;
+  const binding = await machine.resolveService(asksNotificationOperatorContract, {guarantees, scope, waitMs: 30000});
+  return new NotificationOperatorClient(binding);
+}
 
 function newOAImported0() { return dependencyRights.newPermissionSelection(); }
 
@@ -11512,6 +12247,8 @@ _namedRecords["QuestionDetails"] = [["question","AttributedQuestion","never"],["
 _namedRecords["QuestionAsker"] = [["details","QuestionDetails","never"],["program","string","absent"],];
 _namedRecords["CatalogueContent"] = [["slots","map<string,string>","never"],["permission","PermissionRequest","absent"],];
 _namedRecords["QuestionContent"] = [["question","QuestionAsker","never"],["content","CatalogueContent","absent"],];
+_namedRecords["OccurrenceChange"] = [["id","string","never"],["kind","string","never"],["state","string","never"],];
+_namedRecords["OccurrenceChangePage"] = [["outcome","string","never"],["changes","list<OccurrenceChange>","never"],["next","string","never"],];
 _namedRecords["RequestRef"] = [["key","string","never"],["replayUntilMs","i64","never"],];
 _namedRecords["ChoiceOption"] = [["id","string","never"],["label","string","never"],];
 _namedRecords["ChoiceRequest"] = [["requestRef","RequestRef","never"],["title","string","never"],["options","list<ChoiceOption>","never"],["pendingUntilMs","i64","never"],];
@@ -11547,6 +12284,7 @@ _namedRecords["NotificationDecision"] = [["outcome","string","never"],["record",
 _namedRecords["NotifierDay"] = [["dayMs","i64","never"],["posts","i64","never"],];
 _namedRecords["NotifierCount"] = [["program","string","never"],["asker","string","never"],["days","list<NotifierDay>","never"],["lastPostedMs","i64","never"],];
 _namedRecords["NotifierPage"] = [["outcome","string","never"],["notifiers","list<NotifierCount>","never"],["next","string","never"],["complete","bool","never"],];
+_namedRecords["NotificationChangePage"] = [["outcome","string","never"],["records","list<NotificationRecord>","never"],["removed","list<string>","never"],["next","string","never"],];
 function _namedCheck(kind, value, depth = 0, limit = DEPTH_LIMIT) {
   if (depth > limit) throw new Refusal("depth_exceeded", 0);
   let valid = false;
@@ -11656,6 +12394,14 @@ export function checkCatalogueContent(v, depth = 0, limit = DEPTH_LIMIT) {
 
 export function checkQuestionContent(v, depth = 0, limit = DEPTH_LIMIT) {
   _namedCheck("QuestionContent", v, depth, Math.min(limit, DEPTH_LIMIT));
+}
+
+export function checkOccurrenceChange(v, depth = 0, limit = DEPTH_LIMIT) {
+  _namedCheck("OccurrenceChange", v, depth, Math.min(limit, DEPTH_LIMIT));
+}
+
+export function checkOccurrenceChangePage(v, depth = 0, limit = DEPTH_LIMIT) {
+  _namedCheck("OccurrenceChangePage", v, depth, Math.min(limit, DEPTH_LIMIT));
 }
 
 export function checkRequestRef(v, depth = 0, limit = DEPTH_LIMIT) {
@@ -11796,6 +12542,10 @@ export function checkNotifierCount(v, depth = 0, limit = DEPTH_LIMIT) {
 
 export function checkNotifierPage(v, depth = 0, limit = DEPTH_LIMIT) {
   _namedCheck("NotifierPage", v, depth, Math.min(limit, DEPTH_LIMIT));
+}
+
+export function checkNotificationChangePage(v, depth = 0, limit = DEPTH_LIMIT) {
+  _namedCheck("NotificationChangePage", v, depth, Math.min(limit, DEPTH_LIMIT));
 }
 
 export function decodeQuestionAt(data, depth, limit) {
@@ -12457,6 +13207,80 @@ export function encodeQuestionContent(v) {
 
 export function decodeQuestionContent(data) {
   const [v, n] = decodeQuestionContentAt(data, 0, DEPTH_LIMIT);
+  const r = new Reader(data);
+  r.pos = n;
+  r.ws();
+  if (r.pos !== r.buf.length) throw r.refuse("trailing_bytes");
+  return v;
+}
+
+export function decodeOccurrenceChangeAt(data, depth, limit) {
+  const r = new Reader(data);
+  if (depth < 0 || limit < 1) throw r.refuse("depth_exceeded");
+  r.depth = depth;
+  r.limit = Math.min(limit, DEPTH_LIMIT);
+  r.ws();
+  const v = readOccurrenceChange(r);
+  return [v, r.pos];
+}
+
+export function encodeOccurrenceChangeAt(v, depth) {
+  if (depth < 0 || depth >= DEPTH_LIMIT) throw new Refusal("depth_exceeded", 0);
+  checkOccurrenceChange(v, depth, DEPTH_LIMIT);
+  const out = new Out();
+  writeOccurrenceChange(out, v, depth);
+  const bytes = out.bytes();
+  decodeOccurrenceChangeAt(bytes, depth, DEPTH_LIMIT);
+  return bytes;
+}
+
+export function encodeOccurrenceChange(v) {
+  const bytes = encodeOccurrenceChangeAt(v, 0);
+  const out = new Uint8Array(bytes.length + 1);
+  out.set(bytes);
+  out[bytes.length] = 0x0a;
+  return out;
+}
+
+export function decodeOccurrenceChange(data) {
+  const [v, n] = decodeOccurrenceChangeAt(data, 0, DEPTH_LIMIT);
+  const r = new Reader(data);
+  r.pos = n;
+  r.ws();
+  if (r.pos !== r.buf.length) throw r.refuse("trailing_bytes");
+  return v;
+}
+
+export function decodeOccurrenceChangePageAt(data, depth, limit) {
+  const r = new Reader(data);
+  if (depth < 0 || limit < 1) throw r.refuse("depth_exceeded");
+  r.depth = depth;
+  r.limit = Math.min(limit, DEPTH_LIMIT);
+  r.ws();
+  const v = readOccurrenceChangePage(r);
+  return [v, r.pos];
+}
+
+export function encodeOccurrenceChangePageAt(v, depth) {
+  if (depth < 0 || depth >= DEPTH_LIMIT) throw new Refusal("depth_exceeded", 0);
+  checkOccurrenceChangePage(v, depth, DEPTH_LIMIT);
+  const out = new Out();
+  writeOccurrenceChangePage(out, v, depth);
+  const bytes = out.bytes();
+  decodeOccurrenceChangePageAt(bytes, depth, DEPTH_LIMIT);
+  return bytes;
+}
+
+export function encodeOccurrenceChangePage(v) {
+  const bytes = encodeOccurrenceChangePageAt(v, 0);
+  const out = new Uint8Array(bytes.length + 1);
+  out.set(bytes);
+  out[bytes.length] = 0x0a;
+  return out;
+}
+
+export function decodeOccurrenceChangePage(data) {
+  const [v, n] = decodeOccurrenceChangePageAt(data, 0, DEPTH_LIMIT);
   const r = new Reader(data);
   r.pos = n;
   r.ws();
@@ -13752,6 +14576,43 @@ export function encodeNotifierPage(v) {
 
 export function decodeNotifierPage(data) {
   const [v, n] = decodeNotifierPageAt(data, 0, DEPTH_LIMIT);
+  const r = new Reader(data);
+  r.pos = n;
+  r.ws();
+  if (r.pos !== r.buf.length) throw r.refuse("trailing_bytes");
+  return v;
+}
+
+export function decodeNotificationChangePageAt(data, depth, limit) {
+  const r = new Reader(data);
+  if (depth < 0 || limit < 1) throw r.refuse("depth_exceeded");
+  r.depth = depth;
+  r.limit = Math.min(limit, DEPTH_LIMIT);
+  r.ws();
+  const v = readNotificationChangePage(r);
+  return [v, r.pos];
+}
+
+export function encodeNotificationChangePageAt(v, depth) {
+  if (depth < 0 || depth >= DEPTH_LIMIT) throw new Refusal("depth_exceeded", 0);
+  checkNotificationChangePage(v, depth, DEPTH_LIMIT);
+  const out = new Out();
+  writeNotificationChangePage(out, v, depth);
+  const bytes = out.bytes();
+  decodeNotificationChangePageAt(bytes, depth, DEPTH_LIMIT);
+  return bytes;
+}
+
+export function encodeNotificationChangePage(v) {
+  const bytes = encodeNotificationChangePageAt(v, 0);
+  const out = new Uint8Array(bytes.length + 1);
+  out.set(bytes);
+  out[bytes.length] = 0x0a;
+  return out;
+}
+
+export function decodeNotificationChangePage(data) {
+  const [v, n] = decodeNotificationChangePageAt(data, 0, DEPTH_LIMIT);
   const r = new Reader(data);
   r.pos = n;
   r.ws();

@@ -6,10 +6,6 @@ import (
 	identity "github.com/openabstractions/abstraction-identity"
 )
 
-// maxPublisher bounds each recorded publisher string in UTF-8 bytes: the
-// subject, the program description and the program's original file name.
-const maxPublisher = typedpermission.MaxPublisher
-
 // Publisher is the requesting program's code signer as the admitting service
 // verified it at admission (ASK-A6). Subject names the signer; Trusted is the
 // platform trust policy's verdict. Description and OriginalName are the
@@ -36,7 +32,6 @@ func CodePublisher(code identity.Code) Publisher {
 func (p Publisher) recorded() Publisher {
 	return Publisher(typedpermission.RecordPublisher(typedpermission.Publisher(p)))
 }
-func publisherSubject(subject string) string { return typedpermission.PublisherSubject(subject) }
 func validRecordedPublisher(r *Record) bool {
 	p := Publisher{Subject: r.Publisher, Trusted: r.PublisherTrusted, Description: r.ProgramDescription, OriginalName: r.ProgramOriginalName}
 	return p.recorded() == p

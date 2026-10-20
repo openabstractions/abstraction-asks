@@ -1,11 +1,14 @@
 package application
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"runtime"
 	"slices"
 	"sync/atomic"
@@ -17,12 +20,13 @@ import (
 	"github.com/openabstractions/abstraction-asks/go/client"
 	identity "github.com/openabstractions/abstraction-identity"
 	"github.com/openabstractions/abstraction-identity/listen"
+	rwire "github.com/openabstractions/abstraction-rights/go/abstraction/rights/api"
 )
 
 // sharedHost serves one Book with a permissive operator and the given
 // ordinary-choice answerer check (ASK-R9). The same test binary is requester,
 // operator and responder; the runtime's party rule is not under test here.
-func sharedHost(t *testing.T, b *asks.Book, authorize AuthorizeChoiceResponder) string {
+func sharedHost(t *testing.T, b *asks.Book, authorize AuthorizeChoiceResponder, configure ...func(*Host)) string {
 	t.Helper()
 	if runtime.GOOS == "darwin" {
 		t.Skip("Program process/path evidence is not implemented on macOS")
@@ -43,6 +47,9 @@ func sharedHost(t *testing.T, b *asks.Book, authorize AuthorizeChoiceResponder) 
 			t.Fatal(err)
 		}
 	}
+	for _, configureHost := range configure {
+		configureHost(h)
+	}
 	done := make(chan error, 1)
 	go func() { done <- h.Serve(context.Background()) }()
 	t.Cleanup(func() {
@@ -57,6 +64,221 @@ func sharedHost(t *testing.T, b *asks.Book, authorize AuthorizeChoiceResponder) 
 		}
 	})
 	return endpoint
+}
+
+func TestOffSharedChoiceResponderKeepsAdmissionAndTerminalOrder(t *testing.T) {
+	b, path := book(t)
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	responderProgram := identity.CanonicalProgramPath(filepath.Clean(exe))
+	var callerChecks, recordChecks, requests, refuseAt atomic.Int64
+	var unavailable, enrolled atomic.Bool
+	endpoint := sharedHost(t, b, func(context.Context, *identity.Peer, asks.ChoiceCandidate) (ChoiceResponderEffect, error) {
+		recordChecks.Add(1)
+		return nil, ErrResponderForbidden
+	}, func(h *Host) {
+		if err := h.EnableResponderAdmission(func(_ context.Context, peer *identity.Peer) error {
+			program, err := choiceActorFromPeer(peer)
+			if err != nil || program != responderProgram {
+				t.Errorf("bound responder %q differs from retained answer actor %q: %v", program, responderProgram, err)
+				return ErrResponderForbidden
+			}
+			call := callerChecks.Add(1)
+			if call == refuseAt.Load() {
+				if unavailable.Load() {
+					return errors.New("test: caller facts unavailable")
+				}
+				return ErrResponderForbidden
+			}
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if err := h.EnableAnsweringRequest(func(_ context.Context, peer *identity.Peer) rwire.Decision {
+			if peer == nil {
+				t.Error("enrollment request lacks its bound peer")
+			}
+			requests.Add(1)
+			if enrolled.Load() {
+				return rwire.Decision{Outcome: rwire.DecisionOutcomePermitted}
+			}
+			return rwire.Decision{Outcome: rwire.DecisionOutcomeNotGranted}
+		}); err != nil {
+			t.Fatal(err)
+		}
+	})
+	ctx := t.Context()
+	frame := listen.FrameClient{Endpoint: endpoint}
+	app, op := client.NewChoiceWithTransport(frame), client.NewOperatorWithTransport(frame)
+	responder := wire.NewQuestionResponderClient(frame.WithContext(ctx))
+	share := func(q wire.ChoiceRequest) string {
+		t.Helper()
+		r, err := app.ShareContext(ctx, q, []string{"keep"})
+		if err != nil || r.Outcome != wire.ChoiceOutcomePending || r.ID == "" {
+			t.Fatalf("share %s: %+v %v", q.RequestRef.Key, r, err)
+		}
+		return r.ID
+	}
+	pending := share(outputChoice("q72-pending"))
+	answered := share(outputChoice("q72-answered"))
+	if got, err := op.AnswerChoiceContext(ctx, answered, "keep"); err != nil || got.Outcome != wire.ChoiceDecisionOutcomeAnswered {
+		t.Fatal(got, err)
+	}
+	replay := share(outputChoice("q72-replay"))
+	// Retain the answer of the same native responder using the Book's trusted
+	// fixture callback. All subsequent requests use the current IPC receiver.
+	saved, recorded, err := b.AnswerSharedChoice(replay, "keep", responderProgram, func(asks.ChoiceCandidate) error { return nil })
+	if err != nil || !recorded || saved.Record == nil || saved.Record.Answer == nil || saved.Record.Answer.AnsweredBy != responderProgram {
+		t.Fatalf("seed same-responder replay: %+v %t %v", saved, recorded, err)
+	}
+	dismissed := share(outputChoice("q72-dismissed"))
+	if got, err := op.DismissChoiceContext(ctx, dismissed); err != nil || got.Outcome != wire.ChoiceDecisionOutcomeDismissed {
+		t.Fatal(got, err)
+	}
+	ackRequest := outputChoice("q72-gone")
+	gone := share(ackRequest)
+	got, err := app.AnswerContext(ctx, ackRequest.RequestRef, "keep")
+	if err != nil || got.Outcome != wire.ChoiceDecisionOutcomeAnswered || got.Record == nil || got.Record.Answer == nil {
+		t.Fatal(got, err)
+	}
+	if ack, err := app.AcknowledgeContext(ctx, ackRequest.RequestRef, *got.Record.Answer); err != nil || ack.Outcome != wire.ChoiceAckOutcomeAcknowledged {
+		t.Fatal(ack, err)
+	}
+	readBook := func(t *testing.T) []byte {
+		t.Helper()
+		data, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return data
+	}
+	// Give both real admissions a full IPC budget before their common deadline.
+	// The replay deadline collects one choice while the other remains expired.
+	deadline := time.Now().Add(listen.DefaultFrameTimeout)
+	expiringRequest := outputChoice("q72-expiring")
+	expiringRequest.PendingUntilMs = deadline.UnixMilli()
+	expired := share(expiringRequest)
+	collectingRequest := outputChoice("q72-collecting")
+	collectingRequest.PendingUntilMs = deadline.UnixMilli()
+	collectingRequest.RequestRef.ReplayUntilMs = deadline.UnixMilli()
+	collected := share(collectingRequest)
+	beforeExpiry := readBook(t)
+	timer := time.NewTimer(time.Until(deadline))
+	defer timer.Stop()
+	select {
+	case <-timer.C:
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
+	if answer, err := responder.AnswerChoice(expired, "keep"); err != nil || answer.Outcome != wire.ChoiceDecisionOutcomeExpired || answer.Record != nil ||
+		callerChecks.Load() != 2 || recordChecks.Load() != 0 || requests.Load() != 0 {
+		t.Fatalf("expiry through the receiver: %+v %v, caller/record/enrollment checks %d/%d/%d",
+			answer, err, callerChecks.Load(), recordChecks.Load(), requests.Load())
+	}
+	before := readBook(t)
+	if bytes.Equal(beforeExpiry, before) {
+		t.Fatal("the normal expired reply did not persist Book upkeep")
+	}
+	if choice, found, err := b.ChoiceAttributed(expired); err != nil || !found || choice.Record.State != wire.ChoiceStateExpired ||
+		choice.Record.Answer != nil || choice.Record.Request.PendingUntilMs != expiringRequest.PendingUntilMs {
+		t.Fatalf("wrong retained expiry: %+v %t %v", choice, found, err)
+	}
+	if _, found, err := b.ChoiceAttributed(collected); err != nil || found || !bytes.Equal(before, readBook(t)) {
+		t.Fatalf("the receiver did not collect the replay-expired choice: %t %v", found, err)
+	}
+	bookFields := func(t *testing.T, data []byte) (int64, map[string]json.RawMessage) {
+		t.Helper()
+		var fields map[string]json.RawMessage
+		if err := json.Unmarshal(data, &fields); err != nil {
+			t.Fatalf("decode saved Book: %v", err)
+		}
+		var floor int64
+		if err := json.Unmarshal(fields["choice_time_ms"], &floor); err != nil || floor <= 0 {
+			t.Fatalf("invalid saved choice time floor %d: %v", floor, err)
+		}
+		delete(fields, "choice_time_ms")
+		return floor, fields
+	}
+	cases := []struct {
+		name, id, option string
+		outcome          wire.ChoiceDecisionOutcome
+		checks, records  int64
+	}{
+		{"invalid id", "\t", "keep", wire.ChoiceDecisionOutcomeInvalid, 0, 0},
+		{"invalid option", pending, " ", wire.ChoiceDecisionOutcomeInvalid, 0, 0},
+		{"pending", pending, "keep", wire.ChoiceDecisionOutcomeForbidden, 1, 1},
+		{"answered", answered, "keep", wire.ChoiceDecisionOutcomeForbidden, 1, 1},
+		{"same responder replay", replay, "keep", wire.ChoiceDecisionOutcomeForbidden, 1, 1},
+		{"dismissed", dismissed, "keep", wire.ChoiceDecisionOutcomeForbidden, 1, 1},
+		{"reserved pending option", pending, "replace", wire.ChoiceDecisionOutcomeForbidden, 2, 0},
+		{"reserved answered option", answered, "replace", wire.ChoiceDecisionOutcomeForbidden, 2, 0},
+		{"reserved dismissed option", dismissed, "replace", wire.ChoiceDecisionOutcomeForbidden, 2, 0},
+		{"acknowledged", gone, "keep", wire.ChoiceDecisionOutcomeGone, 2, 0},
+		{"expired", expired, "keep", wire.ChoiceDecisionOutcomeExpired, 2, 0},
+		{"collected after replay deadline", collected, "keep", wire.ChoiceDecisionOutcomeUnknown, 2, 0},
+		{"absent", "q72-no-occurrence", "keep", wire.ChoiceDecisionOutcomeUnknown, 2, 0},
+	}
+	callers := []struct {
+		name        string
+		refuseAt    int64
+		enrolled    bool
+		unavailable bool
+	}{
+		{name: "unenrolled"},
+		{name: "enrolled", enrolled: true},
+		{name: "caller refused", refuseAt: 1},
+		{name: "caller facts unavailable", refuseAt: 1, unavailable: true},
+		{name: "caller refused on recheck", refuseAt: 2},
+		{name: "caller facts unavailable on recheck", refuseAt: 2, unavailable: true},
+	}
+	for _, caller := range callers {
+		t.Run(caller.name, func(t *testing.T) {
+			refuseAt.Store(caller.refuseAt)
+			unavailable.Store(caller.unavailable)
+			enrolled.Store(caller.enrolled)
+			for _, tc := range cases {
+				t.Run(tc.name, func(t *testing.T) {
+					callerChecks.Store(0)
+					recordChecks.Store(0)
+					requests.Store(0)
+					want, checks, records := tc.outcome, tc.checks, tc.records
+					if caller.refuseAt != 0 && checks >= caller.refuseAt {
+						want, checks, records = wire.ChoiceDecisionOutcomeForbidden, caller.refuseAt, 0
+						if caller.unavailable {
+							want = wire.ChoiceDecisionOutcomeUnavailable
+						}
+					}
+					before := readBook(t)
+					started := time.Now().UnixMilli()
+					got, err := responder.AnswerChoice(tc.id, tc.option)
+					finished := time.Now().UnixMilli()
+					if err != nil || got.Outcome != want || got.Record != nil {
+						t.Fatalf("answer: %+v %v, want %s without a record", got, err, want)
+					}
+					if callerChecks.Load() != checks || recordChecks.Load() != records || requests.Load() != records {
+						t.Fatalf("caller/record/enrollment checks %d/%d/%d, want %d/%d/%d",
+							callerChecks.Load(), recordChecks.Load(), requests.Load(), checks, records, records)
+					}
+					after := readBook(t)
+					// The expired Book edit saves the time floor before the final caller check.
+					if tc.outcome == wire.ChoiceDecisionOutcomeExpired && checks == 2 {
+						oldFloor, oldFields := bookFields(t, before)
+						newFloor, newFields := bookFields(t, after)
+						if newFloor < max(oldFloor, started) || newFloor > max(oldFloor, finished) {
+							t.Fatalf("saved choice time floor %d outside the call: prior=%d start=%d end=%d", newFloor, oldFloor, started, finished)
+						}
+						if !reflect.DeepEqual(oldFields, newFields) {
+							t.Fatal("expired answer changed saved Book fields besides the time floor")
+						}
+					} else if !bytes.Equal(before, after) {
+						t.Fatal("answer changed the saved Book")
+					}
+				})
+			}
+		})
+	}
 }
 
 func outputChoice(key string) wire.ChoiceRequest {
@@ -84,7 +306,7 @@ func TestEnrolledAnswererAnswersSharedChoice(t *testing.T) {
 		return func(context.Context) { renewed.Add(1) }, nil
 	})
 	ctx := context.Background()
-	app, responder, op := client.NewChoice(endpoint), client.NewResponder(endpoint), client.NewOperator(endpoint)
+	app, responder, op := client.NewChoiceWithTransport(listen.FrameClient{Endpoint: endpoint}), client.NewResponderWithTransport(listen.FrameClient{Endpoint: endpoint}), client.NewOperatorWithTransport(listen.FrameClient{Endpoint: endpoint})
 	shared, unshared := outputChoice("shared"), outputChoice("unshared")
 	pending, err := app.ShareContext(ctx, shared, []string{"keep", "cancel"})
 	if err != nil || pending.Outcome != wire.ChoiceOutcomePending {
@@ -153,7 +375,7 @@ func TestEnrolledAnswererAnswersSharedChoice(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	opAfter := client.NewOperator(sharedHost(t, restarted, nil))
+	opAfter := client.NewOperatorWithTransport(listen.FrameClient{Endpoint: sharedHost(t, restarted, nil)})
 	audit, err := opAfter.ListAnswersContext(ctx, "", 16)
 	if err != nil || audit.Outcome != wire.OperatorPageOutcomePage || len(audit.Answers) != 1 || audit.CompleteSinceMs != 0 {
 		t.Fatalf("audit %+v %v", audit, err)
@@ -177,7 +399,7 @@ func TestSharedChoiceRefusalsWithoutAnswerer(t *testing.T) {
 	b, _ := book(t)
 	endpoint := sharedHost(t, b, nil)
 	ctx := context.Background()
-	app, responder := client.NewChoice(endpoint), client.NewResponder(endpoint)
+	app, responder := client.NewChoiceWithTransport(listen.FrameClient{Endpoint: endpoint}), client.NewResponderWithTransport(listen.FrameClient{Endpoint: endpoint})
 	pending, err := app.ShareContext(ctx, outputChoice("no-answerer"), []string{"keep"})
 	if err != nil || pending.Outcome != wire.ChoiceOutcomePending {
 		t.Fatal(pending, err)

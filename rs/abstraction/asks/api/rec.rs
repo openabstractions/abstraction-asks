@@ -442,6 +442,121 @@ impl ::std::cmp::PartialEq<&str> for Answerer {
     }
 }
 
+/// The closed vocabulary OccurrenceState. A reader refuses a name it does not list.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum OccurrenceState {
+    Pending,
+    Answered,
+    Enforced,
+    Withdrawn,
+    Expired,
+}
+
+impl OccurrenceState {
+    /// Every member, in declaration order.
+    pub const ALL: [Self; 5] = [Self::Pending, Self::Answered, Self::Enforced, Self::Withdrawn, Self::Expired];
+
+    /// The member's name on the wire.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Pending => "pending",
+            Self::Answered => "answered",
+            Self::Enforced => "enforced",
+            Self::Withdrawn => "withdrawn",
+            Self::Expired => "expired",
+        }
+    }
+
+    /// The member a wire name spells, or `None` for a name this vocabulary refuses.
+    pub fn from_wire(name: &str) -> ::std::option::Option<Self> {
+        match name {
+            "pending" => Some(Self::Pending),
+            "answered" => Some(Self::Answered),
+            "enforced" => Some(Self::Enforced),
+            "withdrawn" => Some(Self::Withdrawn),
+            "expired" => Some(Self::Expired),
+            _ => None,
+        }
+    }
+}
+
+impl ::std::fmt::Display for OccurrenceState {
+    fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+impl ::std::cmp::PartialEq<str> for OccurrenceState {
+    fn eq(&self, other: &str) -> bool {
+        self.as_str() == other
+    }
+}
+
+impl ::std::cmp::PartialEq<&str> for OccurrenceState {
+    fn eq(&self, other: &&str) -> bool {
+        self.as_str() == *other
+    }
+}
+
+/// The closed vocabulary OccurrenceKind. A reader refuses a name it does not list.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum OccurrenceKind {
+    Question,
+    Permission,
+    Choice,
+    Notification,
+    Terms,
+    Link,
+}
+
+impl OccurrenceKind {
+    /// Every member, in declaration order.
+    pub const ALL: [Self; 6] = [Self::Question, Self::Permission, Self::Choice, Self::Notification, Self::Terms, Self::Link];
+
+    /// The member's name on the wire.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Question => "question",
+            Self::Permission => "permission",
+            Self::Choice => "choice",
+            Self::Notification => "notification",
+            Self::Terms => "terms",
+            Self::Link => "link",
+        }
+    }
+
+    /// The member a wire name spells, or `None` for a name this vocabulary refuses.
+    pub fn from_wire(name: &str) -> ::std::option::Option<Self> {
+        match name {
+            "question" => Some(Self::Question),
+            "permission" => Some(Self::Permission),
+            "choice" => Some(Self::Choice),
+            "notification" => Some(Self::Notification),
+            "terms" => Some(Self::Terms),
+            "link" => Some(Self::Link),
+            _ => None,
+        }
+    }
+}
+
+impl ::std::fmt::Display for OccurrenceKind {
+    fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+impl ::std::cmp::PartialEq<str> for OccurrenceKind {
+    fn eq(&self, other: &str) -> bool {
+        self.as_str() == other
+    }
+}
+
+impl ::std::cmp::PartialEq<&str> for OccurrenceKind {
+    fn eq(&self, other: &&str) -> bool {
+        self.as_str() == *other
+    }
+}
+
 /// The closed vocabulary ChoiceState. A reader refuses a name it does not list.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum ChoiceState {
@@ -1242,8 +1357,9 @@ pub mod service_error_code {
     pub const UNKNOWN_SERVICE: &str = "unknown_service";
     pub const UNKNOWN_METHOD: &str = "unknown_method";
     pub const WRONG_MODE: &str = "wrong_mode";
+    pub const INTERNAL: &str = "internal";
     /// Every name this definition declares, in declaration order.
-    pub const ALL: [&str; 6] = [HANDLER_ERROR, INVALID_RESULT, UNKNOWN_VERSION, UNKNOWN_SERVICE, UNKNOWN_METHOD, WRONG_MODE];
+    pub const ALL: [&str; 7] = [HANDLER_ERROR, INVALID_RESULT, UNKNOWN_VERSION, UNKNOWN_SERVICE, UNKNOWN_METHOD, WRONG_MODE, INTERNAL];
 }
 
 pub const OPERATIONS: [&str; 5] = ["ask", "pending", "answered", "answer", "forget"];
@@ -1499,6 +1615,35 @@ pub struct CatalogueContent {
 pub struct QuestionContent {
     pub question: QuestionAsker,
     pub content: ::std::option::Option<CatalogueContent>,
+}
+
+/// One occurrence's state after a change. Kind names the operator read that
+/// discloses it: question is ReadQuestionContent, permission is
+/// permission-operator@1 ReadPermissionDetails, and choice is ReadChoice.
+/// Pending is an admission. Answered is a recorded answer, a dismissal or an
+/// acknowledged choice. Enforced is an answered Allow whose rights rule has
+/// landed; an answer with no rights effect never reads enforced. Withdrawn is
+/// an occurrence that left the Book unanswered or was released, and expired is
+/// one whose pending deadline passed. The change carries no record: the
+/// operator reads it by id under the same authorization.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct OccurrenceChange {
+    pub id: ::std::string::String,
+    pub kind: OccurrenceKind,
+    pub state: OccurrenceState,
+}
+
+/// After a cursor, at most 256 changes in the order they committed; next
+/// continues from the last change returned, and is the cursor given when none
+/// is. An empty cursor returns every pending occurrence as pending, with next
+/// at the newest change. Gap means the cursor is older than the retained
+/// changes or another host epoch: restart with an empty cursor. Refusals carry
+/// no changes and an empty next.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct OccurrenceChangePage {
+    pub outcome: OperatorPageOutcome,
+    pub changes: ::std::vec::Vec<OccurrenceChange>,
+    pub next: ::std::string::String,
 }
 
 /// Caller-created immutable ordinary request identity: key is 1..128 UTF-8
@@ -1956,6 +2101,21 @@ pub struct NotifierPage {
     pub complete: bool,
 }
 
+/// Notification occurrences changed after the caller's cursor, each as it
+/// stands now with its presentation token, at most 64 records and 256 KiB.
+/// removed lists the ids of occurrences no longer retained. An empty cursor
+/// returns every retained occurrence. next continues from the last change
+/// returned, and from the cursor given when none is. Gap means the cursor is
+/// older than the retained changes or another host epoch: restart with an empty
+/// cursor. Refusals carry no records and an empty next.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct NotificationChangePage {
+    pub outcome: OperatorPageOutcome,
+    pub records: ::std::vec::Vec<NotificationRecord>,
+    pub removed: ::std::vec::Vec<::std::string::String>,
+    pub next: ::std::string::String,
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 struct OAQuestionApplicationAskArguments {
     question: ApplicationQuestion,
@@ -2043,6 +2203,12 @@ struct OAQuestionOperatorAnswerQuestionIfPendingArguments {
 struct OAQuestionOperatorListAnswersArguments {
     cursor: ::std::string::String,
     limit: i64,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+struct OAQuestionOperatorObserveArguments {
+    cursor: ::std::string::String,
+    wait_ms: i64,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -2199,11 +2365,18 @@ struct OANotificationOperatorListNotifiersArguments {
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
+struct OANotificationOperatorObserveArguments {
+    cursor: ::std::string::String,
+    wait_ms: i64,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 struct OAServiceFrame {
     version: i32,
     service: ::std::string::String,
     method: ::std::string::String,
     arguments: Raw,
+    timeout_ms: ::std::option::Option<i64>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -2299,6 +2472,11 @@ struct OAQuestionOperatorAnswerQuestionIfPendingResult {
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct OAQuestionOperatorListAnswersResult {
     value: AnswerEntryPage,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct OAQuestionOperatorObserveResult {
+    value: OccurrenceChangePage,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -2434,6 +2612,11 @@ struct OANotificationOperatorWithdrawProgramResult {
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct OANotificationOperatorListNotifiersResult {
     value: NotifierPage,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct OANotificationOperatorObserveResult {
+    value: NotificationChangePage,
 }
 
 fn enc_question(out: &mut ::std::vec::Vec<u8>, v: &Question, depth: i32) {
@@ -3018,6 +3201,61 @@ fn enc_question_content(out: &mut ::std::vec::Vec<u8>, v: &QuestionContent, dept
         out.extend_from_slice(b": ");
         enc_catalogue_content(out, value, depth + 1);
     }
+    out.push(b'\n');
+    pad(out, depth);
+    out.push(b'}');
+}
+
+fn enc_occurrence_change(out: &mut ::std::vec::Vec<u8>, v: &OccurrenceChange, depth: i32) {
+    let n = v.id.len();
+    if !(1..=128).contains(&n) { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
+    if v.id.chars().any(char::is_control) { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
+    out.push(b'{');
+    out.push(b'\n');
+    pad(out, depth + 1);
+    esc(out, "id");
+    out.extend_from_slice(b": ");
+    esc(out, &v.id);
+    out.push(b',');
+    out.push(b'\n');
+    pad(out, depth + 1);
+    esc(out, "kind");
+    out.extend_from_slice(b": ");
+    esc(out, v.kind.as_str());
+    out.push(b',');
+    out.push(b'\n');
+    pad(out, depth + 1);
+    esc(out, "state");
+    out.extend_from_slice(b": ");
+    esc(out, v.state.as_str());
+    out.push(b'\n');
+    pad(out, depth);
+    out.push(b'}');
+}
+
+fn enc_occurrence_change_page(out: &mut ::std::vec::Vec<u8>, v: &OccurrenceChangePage, depth: i32) {
+    let n = v.changes.len();
+    if n > 256 { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
+    let n = v.next.len();
+    if n > 256 { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
+    out.push(b'{');
+    out.push(b'\n');
+    pad(out, depth + 1);
+    esc(out, "outcome");
+    out.extend_from_slice(b": ");
+    esc(out, v.outcome.as_str());
+    out.push(b',');
+    out.push(b'\n');
+    pad(out, depth + 1);
+    esc(out, "changes");
+    out.extend_from_slice(b": ");
+    enc_list(out, &v.changes, depth + 1, enc_occurrence_change);
+    out.push(b',');
+    out.push(b'\n');
+    pad(out, depth + 1);
+    esc(out, "next");
+    out.extend_from_slice(b": ");
+    esc(out, &v.next);
     out.push(b'\n');
     pad(out, depth);
     out.push(b'}');
@@ -4259,6 +4497,49 @@ fn enc_notifier_page(out: &mut ::std::vec::Vec<u8>, v: &NotifierPage, depth: i32
     out.push(b'}');
 }
 
+fn enc_notification_change_page(out: &mut ::std::vec::Vec<u8>, v: &NotificationChangePage, depth: i32) {
+    let n = v.records.len();
+    if n > 64 { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
+    let n = v.removed.len();
+    if n > 256 { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
+    for oa_element in v.removed.iter() {
+    let n = oa_element.len();
+    if !(1..=128).contains(&n) { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
+    }
+    for oa_element in v.removed.iter() {
+    if oa_element.chars().any(char::is_control) { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
+    }
+    let n = v.next.len();
+    if n > 256 { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
+    out.push(b'{');
+    out.push(b'\n');
+    pad(out, depth + 1);
+    esc(out, "outcome");
+    out.extend_from_slice(b": ");
+    esc(out, v.outcome.as_str());
+    out.push(b',');
+    out.push(b'\n');
+    pad(out, depth + 1);
+    esc(out, "records");
+    out.extend_from_slice(b": ");
+    enc_list(out, &v.records, depth + 1, enc_notification_record);
+    out.push(b',');
+    out.push(b'\n');
+    pad(out, depth + 1);
+    esc(out, "removed");
+    out.extend_from_slice(b": ");
+    strs(out, &v.removed, depth + 1);
+    out.push(b',');
+    out.push(b'\n');
+    pad(out, depth + 1);
+    esc(out, "next");
+    out.extend_from_slice(b": ");
+    esc(out, &v.next);
+    out.push(b'\n');
+    pad(out, depth);
+    out.push(b'}');
+}
+
 fn enc_oa_question_application_ask_arguments(out: &mut ::std::vec::Vec<u8>, v: &OAQuestionApplicationAskArguments, depth: i32) {
     out.push(b'{');
     out.push(b'\n');
@@ -4506,6 +4787,27 @@ fn enc_oa_question_operator_list_answers_arguments(out: &mut ::std::vec::Vec<u8>
     esc(out, "limit");
     out.extend_from_slice(b": ");
     num(out, v.limit);
+    out.push(b'\n');
+    pad(out, depth);
+    out.push(b'}');
+}
+
+fn enc_oa_question_operator_observe_arguments(out: &mut ::std::vec::Vec<u8>, v: &OAQuestionOperatorObserveArguments, depth: i32) {
+    let n = v.cursor.len();
+    if n > 256 { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
+    if !(0..=30000).contains(&v.wait_ms) { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
+    out.push(b'{');
+    out.push(b'\n');
+    pad(out, depth + 1);
+    esc(out, "cursor");
+    out.extend_from_slice(b": ");
+    esc(out, &v.cursor);
+    out.push(b',');
+    out.push(b'\n');
+    pad(out, depth + 1);
+    esc(out, "wait_ms");
+    out.extend_from_slice(b": ");
+    num(out, v.wait_ms);
     out.push(b'\n');
     pad(out, depth);
     out.push(b'}');
@@ -4946,6 +5248,27 @@ fn enc_oa_notification_operator_list_notifiers_arguments(out: &mut ::std::vec::V
     out.push(b'}');
 }
 
+fn enc_oa_notification_operator_observe_arguments(out: &mut ::std::vec::Vec<u8>, v: &OANotificationOperatorObserveArguments, depth: i32) {
+    let n = v.cursor.len();
+    if n > 256 { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
+    if !(0..=30000).contains(&v.wait_ms) { std::panic::panic_any(Refusal{word:"bad_value",offset:0}); }
+    out.push(b'{');
+    out.push(b'\n');
+    pad(out, depth + 1);
+    esc(out, "cursor");
+    out.extend_from_slice(b": ");
+    esc(out, &v.cursor);
+    out.push(b',');
+    out.push(b'\n');
+    pad(out, depth + 1);
+    esc(out, "wait_ms");
+    out.extend_from_slice(b": ");
+    num(out, v.wait_ms);
+    out.push(b'\n');
+    pad(out, depth);
+    out.push(b'}');
+}
+
 fn enc_oa_service_frame(out: &mut ::std::vec::Vec<u8>, v: &OAServiceFrame, depth: i32) {
     out.push(b'{');
     out.push(b'\n');
@@ -4971,6 +5294,14 @@ fn enc_oa_service_frame(out: &mut ::std::vec::Vec<u8>, v: &OAServiceFrame, depth
     esc(out, "arguments");
     out.extend_from_slice(b": ");
     out.extend_from_slice(&v.arguments);
+    if let Some(value) = &v.timeout_ms {
+        out.push(b',');
+        out.push(b'\n');
+        pad(out, depth + 1);
+        esc(out, "timeout_ms");
+        out.extend_from_slice(b": ");
+        num(out, *value);
+    }
     out.push(b'\n');
     pad(out, depth);
     out.push(b'}');
@@ -6846,6 +7177,166 @@ fn decode_question_content(r: &mut Reader) -> ::std::result::Result<QuestionCont
     Ok(QuestionContent {
         question: field_question,
         content: field_content,
+    })
+}
+
+fn decode_occurrence_change(r: &mut Reader) -> ::std::result::Result<OccurrenceChange, Refusal> {
+    if r.at() != b'{' {
+        return r.refuse("wrong_type");
+    }
+    r.enter()?;
+    r.pos += 1;
+    let mut field_id: ::std::string::String = ::std::default::Default::default();
+    let mut field_kind: ::std::option::Option<::std::string::String> = None;
+    let mut field_state: ::std::option::Option<::std::string::String> = None;
+    let mut seen: u32 = 0;
+    r.skip_ws();
+    if r.at() != b'}' {
+        loop {
+            r.skip_ws();
+            if r.at() != b'"' {
+                return r.refuse("malformed");
+            }
+            let key = r.string()?;
+            r.skip_ws();
+            if r.at() != b':' {
+                return r.refuse("malformed");
+            }
+            r.pos += 1;
+            r.skip_ws();
+            match key.as_str() {
+                "id" => {
+                    if seen & 1 != 0 {
+                        return r.refuse("duplicate_field");
+                    }
+                    seen |= 1;
+                    field_id = r.string()?;
+                }
+                "kind" => {
+                    if seen & 2 != 0 {
+                        return r.refuse("duplicate_field");
+                    }
+                    seen |= 2;
+                    field_kind = Some(r.string()?);
+                }
+                "state" => {
+                    if seen & 4 != 0 {
+                        return r.refuse("duplicate_field");
+                    }
+                    seen |= 4;
+                    field_state = Some(r.string()?);
+                }
+                _ => {
+                    return r.refuse("unknown_field");
+                }
+            }
+            r.skip_ws();
+            if r.at() != b',' {
+                break;
+            }
+            r.pos += 1;
+        }
+    }
+    if r.at() != b'}' {
+        return r.refuse("malformed");
+    }
+    r.pos += 1;
+    r.depth -= 1;
+    if seen & 7 != 7 {
+        return r.refuse("missing_field");
+    }
+    let n = field_id.len();
+    if !(1..=128).contains(&n) { return r.refuse("bad_value"); }
+    if field_id.chars().any(char::is_control) { return r.refuse("bad_value"); }
+    let Some(field_kind) = field_kind.as_deref().and_then(OccurrenceKind::from_wire) else {
+        return r.refuse("bad_enum");
+    };
+    let Some(field_state) = field_state.as_deref().and_then(OccurrenceState::from_wire) else {
+        return r.refuse("bad_enum");
+    };
+    Ok(OccurrenceChange {
+        id: field_id,
+        kind: field_kind,
+        state: field_state,
+    })
+}
+
+fn decode_occurrence_change_page(r: &mut Reader) -> ::std::result::Result<OccurrenceChangePage, Refusal> {
+    if r.at() != b'{' {
+        return r.refuse("wrong_type");
+    }
+    r.enter()?;
+    r.pos += 1;
+    let mut field_outcome: ::std::option::Option<::std::string::String> = None;
+    let mut field_changes: ::std::vec::Vec<OccurrenceChange> = ::std::default::Default::default();
+    let mut field_next: ::std::string::String = ::std::default::Default::default();
+    let mut seen: u32 = 0;
+    r.skip_ws();
+    if r.at() != b'}' {
+        loop {
+            r.skip_ws();
+            if r.at() != b'"' {
+                return r.refuse("malformed");
+            }
+            let key = r.string()?;
+            r.skip_ws();
+            if r.at() != b':' {
+                return r.refuse("malformed");
+            }
+            r.pos += 1;
+            r.skip_ws();
+            match key.as_str() {
+                "outcome" => {
+                    if seen & 1 != 0 {
+                        return r.refuse("duplicate_field");
+                    }
+                    seen |= 1;
+                    field_outcome = Some(r.string()?);
+                }
+                "changes" => {
+                    if seen & 2 != 0 {
+                        return r.refuse("duplicate_field");
+                    }
+                    seen |= 2;
+                    field_changes = decode_list(r, decode_occurrence_change)?;
+                }
+                "next" => {
+                    if seen & 4 != 0 {
+                        return r.refuse("duplicate_field");
+                    }
+                    seen |= 4;
+                    field_next = r.string()?;
+                }
+                _ => {
+                    return r.refuse("unknown_field");
+                }
+            }
+            r.skip_ws();
+            if r.at() != b',' {
+                break;
+            }
+            r.pos += 1;
+        }
+    }
+    if r.at() != b'}' {
+        return r.refuse("malformed");
+    }
+    r.pos += 1;
+    r.depth -= 1;
+    if seen & 7 != 7 {
+        return r.refuse("missing_field");
+    }
+    let n = field_changes.len();
+    if n > 256 { return r.refuse("bad_value"); }
+    let n = field_next.len();
+    if n > 256 { return r.refuse("bad_value"); }
+    let Some(field_outcome) = field_outcome.as_deref().and_then(OperatorPageOutcome::from_wire) else {
+        return r.refuse("bad_enum");
+    };
+    Ok(OccurrenceChangePage {
+        outcome: field_outcome,
+        changes: field_changes,
+        next: field_next,
     })
 }
 
@@ -9914,6 +10405,103 @@ fn decode_notifier_page(r: &mut Reader) -> ::std::result::Result<NotifierPage, R
     })
 }
 
+fn decode_notification_change_page(r: &mut Reader) -> ::std::result::Result<NotificationChangePage, Refusal> {
+    if r.at() != b'{' {
+        return r.refuse("wrong_type");
+    }
+    r.enter()?;
+    r.pos += 1;
+    let mut field_outcome: ::std::option::Option<::std::string::String> = None;
+    let mut field_records: ::std::vec::Vec<NotificationRecord> = ::std::default::Default::default();
+    let mut field_removed: ::std::vec::Vec<::std::string::String> = ::std::default::Default::default();
+    let mut field_next: ::std::string::String = ::std::default::Default::default();
+    let mut seen: u32 = 0;
+    r.skip_ws();
+    if r.at() != b'}' {
+        loop {
+            r.skip_ws();
+            if r.at() != b'"' {
+                return r.refuse("malformed");
+            }
+            let key = r.string()?;
+            r.skip_ws();
+            if r.at() != b':' {
+                return r.refuse("malformed");
+            }
+            r.pos += 1;
+            r.skip_ws();
+            match key.as_str() {
+                "outcome" => {
+                    if seen & 1 != 0 {
+                        return r.refuse("duplicate_field");
+                    }
+                    seen |= 1;
+                    field_outcome = Some(r.string()?);
+                }
+                "records" => {
+                    if seen & 2 != 0 {
+                        return r.refuse("duplicate_field");
+                    }
+                    seen |= 2;
+                    field_records = decode_list(r, decode_notification_record)?;
+                }
+                "removed" => {
+                    if seen & 4 != 0 {
+                        return r.refuse("duplicate_field");
+                    }
+                    seen |= 4;
+                    field_removed = r.str_list()?;
+                }
+                "next" => {
+                    if seen & 8 != 0 {
+                        return r.refuse("duplicate_field");
+                    }
+                    seen |= 8;
+                    field_next = r.string()?;
+                }
+                _ => {
+                    return r.refuse("unknown_field");
+                }
+            }
+            r.skip_ws();
+            if r.at() != b',' {
+                break;
+            }
+            r.pos += 1;
+        }
+    }
+    if r.at() != b'}' {
+        return r.refuse("malformed");
+    }
+    r.pos += 1;
+    r.depth -= 1;
+    if seen & 15 != 15 {
+        return r.refuse("missing_field");
+    }
+    let n = field_records.len();
+    if n > 64 { return r.refuse("bad_value"); }
+    let n = field_removed.len();
+    if n > 256 { return r.refuse("bad_value"); }
+    for oa_element in field_removed.iter() {
+    let n = oa_element.len();
+    if !(1..=128).contains(&n) { return r.refuse("bad_value"); }
+    }
+    for oa_element in field_removed.iter() {
+    if oa_element.chars().any(char::is_control) { return r.refuse("bad_value"); }
+    }
+    let n = field_next.len();
+    if n > 256 { return r.refuse("bad_value"); }
+    let Some(field_outcome) = field_outcome.as_deref().and_then(OperatorPageOutcome::from_wire) else {
+        return r.refuse("bad_enum");
+    };
+    Ok(NotificationChangePage {
+        outcome: field_outcome,
+        records: field_records,
+        removed: field_removed,
+        next: field_next,
+    })
+}
+
 fn decode_oa_question_application_ask_arguments(r: &mut Reader) -> ::std::result::Result<OAQuestionApplicationAskArguments, Refusal> {
     if r.at() != b'{' {
         return r.refuse("wrong_type");
@@ -10862,6 +11450,72 @@ fn decode_oa_question_operator_list_answers_arguments(r: &mut Reader) -> ::std::
     Ok(OAQuestionOperatorListAnswersArguments {
         cursor: field_cursor,
         limit: field_limit,
+    })
+}
+
+fn decode_oa_question_operator_observe_arguments(r: &mut Reader) -> ::std::result::Result<OAQuestionOperatorObserveArguments, Refusal> {
+    if r.at() != b'{' {
+        return r.refuse("wrong_type");
+    }
+    r.enter()?;
+    r.pos += 1;
+    let mut field_cursor: ::std::string::String = ::std::default::Default::default();
+    let mut field_wait_ms: i64 = ::std::default::Default::default();
+    let mut seen: u32 = 0;
+    r.skip_ws();
+    if r.at() != b'}' {
+        loop {
+            r.skip_ws();
+            if r.at() != b'"' {
+                return r.refuse("malformed");
+            }
+            let key = r.string()?;
+            r.skip_ws();
+            if r.at() != b':' {
+                return r.refuse("malformed");
+            }
+            r.pos += 1;
+            r.skip_ws();
+            match key.as_str() {
+                "cursor" => {
+                    if seen & 1 != 0 {
+                        return r.refuse("duplicate_field");
+                    }
+                    seen |= 1;
+                    field_cursor = r.string()?;
+                }
+                "wait_ms" => {
+                    if seen & 2 != 0 {
+                        return r.refuse("duplicate_field");
+                    }
+                    seen |= 2;
+                    field_wait_ms = r.integer(i64::MIN, i64::MAX)?;
+                }
+                _ => {
+                    return r.refuse("unknown_field");
+                }
+            }
+            r.skip_ws();
+            if r.at() != b',' {
+                break;
+            }
+            r.pos += 1;
+        }
+    }
+    if r.at() != b'}' {
+        return r.refuse("malformed");
+    }
+    r.pos += 1;
+    r.depth -= 1;
+    if seen & 3 != 3 {
+        return r.refuse("missing_field");
+    }
+    let n = field_cursor.len();
+    if n > 256 { return r.refuse("bad_value"); }
+    if !(0..=30000).contains(&field_wait_ms) { return r.refuse("bad_value"); }
+    Ok(OAQuestionOperatorObserveArguments {
+        cursor: field_cursor,
+        wait_ms: field_wait_ms,
     })
 }
 
@@ -12476,6 +13130,72 @@ fn decode_oa_notification_operator_list_notifiers_arguments(r: &mut Reader) -> :
     })
 }
 
+fn decode_oa_notification_operator_observe_arguments(r: &mut Reader) -> ::std::result::Result<OANotificationOperatorObserveArguments, Refusal> {
+    if r.at() != b'{' {
+        return r.refuse("wrong_type");
+    }
+    r.enter()?;
+    r.pos += 1;
+    let mut field_cursor: ::std::string::String = ::std::default::Default::default();
+    let mut field_wait_ms: i64 = ::std::default::Default::default();
+    let mut seen: u32 = 0;
+    r.skip_ws();
+    if r.at() != b'}' {
+        loop {
+            r.skip_ws();
+            if r.at() != b'"' {
+                return r.refuse("malformed");
+            }
+            let key = r.string()?;
+            r.skip_ws();
+            if r.at() != b':' {
+                return r.refuse("malformed");
+            }
+            r.pos += 1;
+            r.skip_ws();
+            match key.as_str() {
+                "cursor" => {
+                    if seen & 1 != 0 {
+                        return r.refuse("duplicate_field");
+                    }
+                    seen |= 1;
+                    field_cursor = r.string()?;
+                }
+                "wait_ms" => {
+                    if seen & 2 != 0 {
+                        return r.refuse("duplicate_field");
+                    }
+                    seen |= 2;
+                    field_wait_ms = r.integer(i64::MIN, i64::MAX)?;
+                }
+                _ => {
+                    return r.refuse("unknown_field");
+                }
+            }
+            r.skip_ws();
+            if r.at() != b',' {
+                break;
+            }
+            r.pos += 1;
+        }
+    }
+    if r.at() != b'}' {
+        return r.refuse("malformed");
+    }
+    r.pos += 1;
+    r.depth -= 1;
+    if seen & 3 != 3 {
+        return r.refuse("missing_field");
+    }
+    let n = field_cursor.len();
+    if n > 256 { return r.refuse("bad_value"); }
+    if !(0..=30000).contains(&field_wait_ms) { return r.refuse("bad_value"); }
+    Ok(OANotificationOperatorObserveArguments {
+        cursor: field_cursor,
+        wait_ms: field_wait_ms,
+    })
+}
+
 fn decode_oa_service_frame(r: &mut Reader) -> ::std::result::Result<OAServiceFrame, Refusal> {
     if r.at() != b'{' {
         return r.refuse("wrong_type");
@@ -12486,6 +13206,7 @@ fn decode_oa_service_frame(r: &mut Reader) -> ::std::result::Result<OAServiceFra
     let mut field_service: ::std::string::String = ::std::default::Default::default();
     let mut field_method: ::std::string::String = ::std::default::Default::default();
     let mut field_arguments: Raw = ::std::default::Default::default();
+    let mut field_timeout_ms: ::std::option::Option<i64> = None;
     let mut seen: u32 = 0;
     r.skip_ws();
     if r.at() != b'}' {
@@ -12530,6 +13251,13 @@ fn decode_oa_service_frame(r: &mut Reader) -> ::std::result::Result<OAServiceFra
                     seen |= 8;
                     field_arguments = r.raw_value()?;
                 }
+                "timeout_ms" => {
+                    if seen & 16 != 0 {
+                        return r.refuse("duplicate_field");
+                    }
+                    seen |= 16;
+                    field_timeout_ms = Some(r.integer(i64::MIN, i64::MAX)?);
+                }
                 _ => {
                     return r.refuse("unknown_field");
                 }
@@ -12554,6 +13282,7 @@ fn decode_oa_service_frame(r: &mut Reader) -> ::std::result::Result<OAServiceFra
         service: field_service,
         method: field_method,
         arguments: field_arguments,
+        timeout_ms: field_timeout_ms,
     })
 }
 
@@ -13618,6 +14347,63 @@ fn decode_oa_question_operator_list_answers_result(r: &mut Reader) -> ::std::res
         return r.refuse("missing_field");
     };
     Ok(OAQuestionOperatorListAnswersResult {
+        value: field_value,
+    })
+}
+
+fn decode_oa_question_operator_observe_result(r: &mut Reader) -> ::std::result::Result<OAQuestionOperatorObserveResult, Refusal> {
+    if r.at() != b'{' {
+        return r.refuse("wrong_type");
+    }
+    r.enter()?;
+    r.pos += 1;
+    let mut field_value: ::std::option::Option<OccurrenceChangePage> = None;
+    let mut seen: u32 = 0;
+    r.skip_ws();
+    if r.at() != b'}' {
+        loop {
+            r.skip_ws();
+            if r.at() != b'"' {
+                return r.refuse("malformed");
+            }
+            let key = r.string()?;
+            r.skip_ws();
+            if r.at() != b':' {
+                return r.refuse("malformed");
+            }
+            r.pos += 1;
+            r.skip_ws();
+            match key.as_str() {
+                "value" => {
+                    if seen & 1 != 0 {
+                        return r.refuse("duplicate_field");
+                    }
+                    seen |= 1;
+                    field_value = Some(decode_occurrence_change_page(r)?);
+                }
+                _ => {
+                    return r.refuse("unknown_field");
+                }
+            }
+            r.skip_ws();
+            if r.at() != b',' {
+                break;
+            }
+            r.pos += 1;
+        }
+    }
+    if r.at() != b'}' {
+        return r.refuse("malformed");
+    }
+    r.pos += 1;
+    r.depth -= 1;
+    if seen & 1 != 1 {
+        return r.refuse("missing_field");
+    }
+    let Some(field_value) = field_value else {
+        return r.refuse("missing_field");
+    };
+    Ok(OAQuestionOperatorObserveResult {
         value: field_value,
     })
 }
@@ -15161,6 +15947,63 @@ fn decode_oa_notification_operator_list_notifiers_result(r: &mut Reader) -> ::st
     })
 }
 
+fn decode_oa_notification_operator_observe_result(r: &mut Reader) -> ::std::result::Result<OANotificationOperatorObserveResult, Refusal> {
+    if r.at() != b'{' {
+        return r.refuse("wrong_type");
+    }
+    r.enter()?;
+    r.pos += 1;
+    let mut field_value: ::std::option::Option<NotificationChangePage> = None;
+    let mut seen: u32 = 0;
+    r.skip_ws();
+    if r.at() != b'}' {
+        loop {
+            r.skip_ws();
+            if r.at() != b'"' {
+                return r.refuse("malformed");
+            }
+            let key = r.string()?;
+            r.skip_ws();
+            if r.at() != b':' {
+                return r.refuse("malformed");
+            }
+            r.pos += 1;
+            r.skip_ws();
+            match key.as_str() {
+                "value" => {
+                    if seen & 1 != 0 {
+                        return r.refuse("duplicate_field");
+                    }
+                    seen |= 1;
+                    field_value = Some(decode_notification_change_page(r)?);
+                }
+                _ => {
+                    return r.refuse("unknown_field");
+                }
+            }
+            r.skip_ws();
+            if r.at() != b',' {
+                break;
+            }
+            r.pos += 1;
+        }
+    }
+    if r.at() != b'}' {
+        return r.refuse("malformed");
+    }
+    r.pos += 1;
+    r.depth -= 1;
+    if seen & 1 != 1 {
+        return r.refuse("missing_field");
+    }
+    let Some(field_value) = field_value else {
+        return r.refuse("missing_field");
+    };
+    Ok(OANotificationOperatorObserveResult {
+        value: field_value,
+    })
+}
+
 pub fn decode(data: &[u8]) -> ::std::result::Result<Request, Refusal> {
     let mut r = Reader { buf: data, pos: 0, depth: 0, limit: DEPTH_LIMIT };
     r.skip_ws();
@@ -15495,6 +16338,42 @@ impl JsonRecord for QuestionContent {
         let mut r = Reader { buf: data, pos: 0, depth: 0, limit: DEPTH_LIMIT };
         r.skip_ws();
         let v = decode_question_content(&mut r)?;
+        r.skip_ws();
+        if r.pos < r.buf.len() {
+            return r.refuse("trailing_bytes");
+        }
+        Ok(v)
+    }
+}
+
+impl JsonRecord for OccurrenceChange {
+    fn to_json(&self) -> ::std::vec::Vec<u8> {
+        let mut out = ::std::vec::Vec::new();
+        enc_occurrence_change(&mut out, self, 0);
+        out
+    }
+    fn from_json(data: &[u8]) -> ::std::result::Result<Self, Refusal> {
+        let mut r = Reader { buf: data, pos: 0, depth: 0, limit: DEPTH_LIMIT };
+        r.skip_ws();
+        let v = decode_occurrence_change(&mut r)?;
+        r.skip_ws();
+        if r.pos < r.buf.len() {
+            return r.refuse("trailing_bytes");
+        }
+        Ok(v)
+    }
+}
+
+impl JsonRecord for OccurrenceChangePage {
+    fn to_json(&self) -> ::std::vec::Vec<u8> {
+        let mut out = ::std::vec::Vec::new();
+        enc_occurrence_change_page(&mut out, self, 0);
+        out
+    }
+    fn from_json(data: &[u8]) -> ::std::result::Result<Self, Refusal> {
+        let mut r = Reader { buf: data, pos: 0, depth: 0, limit: DEPTH_LIMIT };
+        r.skip_ws();
+        let v = decode_occurrence_change_page(&mut r)?;
         r.skip_ws();
         if r.pos < r.buf.len() {
             return r.refuse("trailing_bytes");
@@ -16133,6 +17012,24 @@ impl JsonRecord for NotifierPage {
     }
 }
 
+impl JsonRecord for NotificationChangePage {
+    fn to_json(&self) -> ::std::vec::Vec<u8> {
+        let mut out = ::std::vec::Vec::new();
+        enc_notification_change_page(&mut out, self, 0);
+        out
+    }
+    fn from_json(data: &[u8]) -> ::std::result::Result<Self, Refusal> {
+        let mut r = Reader { buf: data, pos: 0, depth: 0, limit: DEPTH_LIMIT };
+        r.skip_ws();
+        let v = decode_notification_change_page(&mut r)?;
+        r.skip_ws();
+        if r.pos < r.buf.len() {
+            return r.refuse("trailing_bytes");
+        }
+        Ok(v)
+    }
+}
+
 fn service_check_application_question(_v: &ApplicationQuestion) -> ::std::result::Result<(), Refusal> {
     Ok(())
 }
@@ -16253,6 +17150,14 @@ fn service_check_oa_question_operator_answer_question_if_pending_arguments(_v: &
 }
 
 fn service_check_oa_question_operator_list_answers_arguments(_v: &OAQuestionOperatorListAnswersArguments) -> ::std::result::Result<(), Refusal> {
+    Ok(())
+}
+
+fn service_check_oa_question_operator_observe_arguments(v: &OAQuestionOperatorObserveArguments) -> ::std::result::Result<(), Refusal> {
+    let r = Reader { buf: &[], pos: 0, depth: 0, limit: DEPTH_LIMIT };
+    let n = v.cursor.len();
+    if n > 256 { return r.refuse("bad_value"); }
+    if !(0..=30000).contains(&v.wait_ms) { return r.refuse("bad_value"); }
     Ok(())
 }
 
@@ -16382,6 +17287,14 @@ fn service_check_oa_notification_operator_list_notifiers_arguments(_v: &OANotifi
     Ok(())
 }
 
+fn service_check_oa_notification_operator_observe_arguments(v: &OANotificationOperatorObserveArguments) -> ::std::result::Result<(), Refusal> {
+    let r = Reader { buf: &[], pos: 0, depth: 0, limit: DEPTH_LIMIT };
+    let n = v.cursor.len();
+    if n > 256 { return r.refuse("bad_value"); }
+    if !(0..=30000).contains(&v.wait_ms) { return r.refuse("bad_value"); }
+    Ok(())
+}
+
 fn service_check_oa_service_frame(_v: &OAServiceFrame) -> ::std::result::Result<(), Refusal> {
     Ok(())
 }
@@ -16421,6 +17334,19 @@ fn service_encode<T>(value: &T, check: fn(&T) -> ::std::result::Result<(), Refus
     encode(&mut data, value, 0);
     service_decode(&data, decode)?;
     Ok(data)
+}
+
+fn service_exchange_timed<T: FrameTransport>(transport: &T, mut request: OAServiceFrame) -> ::std::result::Result<::std::vec::Vec<u8>, CallError<T::Error>> {
+    let frame = service_encode(&request, service_check_oa_service_frame, enc_oa_service_frame, decode_oa_service_frame).map_err(CallError::Refusal)?;
+    request.timeout_ms = Some(0);
+    let timed = service_encode(&request, service_check_oa_service_frame, enc_oa_service_frame, decode_oa_service_frame).map_err(CallError::Refusal)?;
+    // The closed, depth-zero envelope writes timeout_ms last. Anchor the
+    // split after the arguments, which can contain opaque JSON.
+    let prefix = timed.strip_suffix(b"\"timeout_ms\": 0\n}").ok_or_else(|| {
+        CallError::Refusal(Refusal { word: "malformed", offset: timed.len() })
+    })?;
+    let value = prefix.len() + b"\"timeout_ms\": ".len();
+    transport.exchange_frame_timed(&frame, &timed[..value], &timed[value + 1..]).map_err(CallError::Transport)
 }
 
 /// Application-side human question admission and observation. Server derives
@@ -16466,9 +17392,8 @@ impl<T: FrameTransport> QuestionApplication for QuestionApplicationClient<T> {
     fn ask(&self, question: ApplicationQuestion) -> ::std::result::Result<QuestionObservation, Self::Error> {
         let args = OAQuestionApplicationAskArguments { question };
         let arguments = service_encode(&args, service_check_oa_question_application_ask_arguments, enc_oa_question_application_ask_arguments, decode_oa_question_application_ask_arguments).map_err(CallError::Refusal)?;
-        let request = OAServiceFrame { version: 1, service: "abstraction.asks/application@1".into(), method: "Ask".into(), arguments };
-        let frame = service_encode(&request, service_check_oa_service_frame, enc_oa_service_frame, decode_oa_service_frame).map_err(CallError::Refusal)?;
-        let reply = self.transport.exchange_frame(&frame).map_err(CallError::Transport)?;
+        let request = OAServiceFrame { version: 1, service: "abstraction.asks/application@1".into(), method: "Ask".into(), arguments, timeout_ms: None };
+        let reply = service_exchange_timed(&self.transport, request)?;
         let reply = service_decode(&reply, decode_oa_service_reply).map_err(CallError::Refusal)?;
         if reply.version != 1 {
             return Err(CallError::Dispatch("unknown_version"));
@@ -16491,9 +17416,8 @@ impl<T: FrameTransport> QuestionApplication for QuestionApplicationClient<T> {
     fn observe(&self, request_key: ::std::string::String, wait_ms: i64) -> ::std::result::Result<QuestionObservation, Self::Error> {
         let args = OAQuestionApplicationObserveArguments { request_key, wait_ms };
         let arguments = service_encode(&args, service_check_oa_question_application_observe_arguments, enc_oa_question_application_observe_arguments, decode_oa_question_application_observe_arguments).map_err(CallError::Refusal)?;
-        let request = OAServiceFrame { version: 1, service: "abstraction.asks/application@1".into(), method: "Observe".into(), arguments };
-        let frame = service_encode(&request, service_check_oa_service_frame, enc_oa_service_frame, decode_oa_service_frame).map_err(CallError::Refusal)?;
-        let reply = self.transport.exchange_frame(&frame).map_err(CallError::Transport)?;
+        let request = OAServiceFrame { version: 1, service: "abstraction.asks/application@1".into(), method: "Observe".into(), arguments, timeout_ms: None };
+        let reply = service_exchange_timed(&self.transport, request)?;
         let reply = service_decode(&reply, decode_oa_service_reply).map_err(CallError::Refusal)?;
         if reply.version != 1 {
             return Err(CallError::Dispatch("unknown_version"));
@@ -16618,6 +17542,14 @@ pub trait QuestionOperator {
     /// caller/epoch/revision cursor binding and 1..64/256-KiB page bounds
     /// apply. An earlier operator@1 service answers unknown_method.
     fn list_answers(&self, cursor: ::std::string::String, limit: i64) -> ::std::result::Result<AnswerEntryPage, Self::Error>;
+    /// Wait at most wait_ms for a change after cursor to an occurrence
+    /// ListQuestions, ListPermissions or ListChoices would list: admission,
+    /// answer, enforcement of an answered Allow, withdrawal and expiry. Return
+    /// at once when changes are ready. Operator authorization is rechecked
+    /// after every read and before changes return. A wait that ends with none
+    /// returns page with no changes. Waiting changes nothing. An earlier
+    /// operator@1 service answers unknown_method.
+    fn observe(&self, cursor: ::std::string::String, wait_ms: i64) -> ::std::result::Result<OccurrenceChangePage, Self::Error>;
 }
 
 pub struct QuestionOperatorClient<T> {
@@ -16639,9 +17571,8 @@ impl<T: FrameTransport> QuestionOperator for QuestionOperatorClient<T> {
     fn read_question_content(&self, id: ::std::string::String) -> ::std::result::Result<QuestionContent, Self::Error> {
         let args = OAQuestionOperatorReadQuestionContentArguments { id };
         let arguments = service_encode(&args, service_check_oa_question_operator_read_question_content_arguments, enc_oa_question_operator_read_question_content_arguments, decode_oa_question_operator_read_question_content_arguments).map_err(CallError::Refusal)?;
-        let request = OAServiceFrame { version: 1, service: "abstraction.asks/operator@1".into(), method: "ReadQuestionContent".into(), arguments };
-        let frame = service_encode(&request, service_check_oa_service_frame, enc_oa_service_frame, decode_oa_service_frame).map_err(CallError::Refusal)?;
-        let reply = self.transport.exchange_frame(&frame).map_err(CallError::Transport)?;
+        let request = OAServiceFrame { version: 1, service: "abstraction.asks/operator@1".into(), method: "ReadQuestionContent".into(), arguments, timeout_ms: None };
+        let reply = service_exchange_timed(&self.transport, request)?;
         let reply = service_decode(&reply, decode_oa_service_reply).map_err(CallError::Refusal)?;
         if reply.version != 1 {
             return Err(CallError::Dispatch("unknown_version"));
@@ -16663,9 +17594,8 @@ impl<T: FrameTransport> QuestionOperator for QuestionOperatorClient<T> {
     fn list_answer_contents(&self, cursor: ::std::string::String, limit: i64) -> ::std::result::Result<AnswerContentPage, Self::Error> {
         let args = OAQuestionOperatorListAnswerContentsArguments { cursor, limit };
         let arguments = service_encode(&args, service_check_oa_question_operator_list_answer_contents_arguments, enc_oa_question_operator_list_answer_contents_arguments, decode_oa_question_operator_list_answer_contents_arguments).map_err(CallError::Refusal)?;
-        let request = OAServiceFrame { version: 1, service: "abstraction.asks/operator@1".into(), method: "ListAnswerContents".into(), arguments };
-        let frame = service_encode(&request, service_check_oa_service_frame, enc_oa_service_frame, decode_oa_service_frame).map_err(CallError::Refusal)?;
-        let reply = self.transport.exchange_frame(&frame).map_err(CallError::Transport)?;
+        let request = OAServiceFrame { version: 1, service: "abstraction.asks/operator@1".into(), method: "ListAnswerContents".into(), arguments, timeout_ms: None };
+        let reply = service_exchange_timed(&self.transport, request)?;
         let reply = service_decode(&reply, decode_oa_service_reply).map_err(CallError::Refusal)?;
         if reply.version != 1 {
             return Err(CallError::Dispatch("unknown_version"));
@@ -16687,9 +17617,8 @@ impl<T: FrameTransport> QuestionOperator for QuestionOperatorClient<T> {
     fn list_choices(&self, cursor: ::std::string::String, limit: i64) -> ::std::result::Result<ChoicePage, Self::Error> {
         let args = OAQuestionOperatorListChoicesArguments { cursor, limit };
         let arguments = service_encode(&args, service_check_oa_question_operator_list_choices_arguments, enc_oa_question_operator_list_choices_arguments, decode_oa_question_operator_list_choices_arguments).map_err(CallError::Refusal)?;
-        let request = OAServiceFrame { version: 1, service: "abstraction.asks/operator@1".into(), method: "ListChoices".into(), arguments };
-        let frame = service_encode(&request, service_check_oa_service_frame, enc_oa_service_frame, decode_oa_service_frame).map_err(CallError::Refusal)?;
-        let reply = self.transport.exchange_frame(&frame).map_err(CallError::Transport)?;
+        let request = OAServiceFrame { version: 1, service: "abstraction.asks/operator@1".into(), method: "ListChoices".into(), arguments, timeout_ms: None };
+        let reply = service_exchange_timed(&self.transport, request)?;
         let reply = service_decode(&reply, decode_oa_service_reply).map_err(CallError::Refusal)?;
         if reply.version != 1 {
             return Err(CallError::Dispatch("unknown_version"));
@@ -16711,9 +17640,8 @@ impl<T: FrameTransport> QuestionOperator for QuestionOperatorClient<T> {
     fn read_choice(&self, id: ::std::string::String) -> ::std::result::Result<ChoiceRead, Self::Error> {
         let args = OAQuestionOperatorReadChoiceArguments { id };
         let arguments = service_encode(&args, service_check_oa_question_operator_read_choice_arguments, enc_oa_question_operator_read_choice_arguments, decode_oa_question_operator_read_choice_arguments).map_err(CallError::Refusal)?;
-        let request = OAServiceFrame { version: 1, service: "abstraction.asks/operator@1".into(), method: "ReadChoice".into(), arguments };
-        let frame = service_encode(&request, service_check_oa_service_frame, enc_oa_service_frame, decode_oa_service_frame).map_err(CallError::Refusal)?;
-        let reply = self.transport.exchange_frame(&frame).map_err(CallError::Transport)?;
+        let request = OAServiceFrame { version: 1, service: "abstraction.asks/operator@1".into(), method: "ReadChoice".into(), arguments, timeout_ms: None };
+        let reply = service_exchange_timed(&self.transport, request)?;
         let reply = service_decode(&reply, decode_oa_service_reply).map_err(CallError::Refusal)?;
         if reply.version != 1 {
             return Err(CallError::Dispatch("unknown_version"));
@@ -16735,9 +17663,8 @@ impl<T: FrameTransport> QuestionOperator for QuestionOperatorClient<T> {
     fn answer_choice(&self, id: ::std::string::String, option: ::std::string::String, if_pending: bool) -> ::std::result::Result<ChoiceDecision, Self::Error> {
         let args = OAQuestionOperatorAnswerChoiceArguments { id, option, if_pending };
         let arguments = service_encode(&args, service_check_oa_question_operator_answer_choice_arguments, enc_oa_question_operator_answer_choice_arguments, decode_oa_question_operator_answer_choice_arguments).map_err(CallError::Refusal)?;
-        let request = OAServiceFrame { version: 1, service: "abstraction.asks/operator@1".into(), method: "AnswerChoice".into(), arguments };
-        let frame = service_encode(&request, service_check_oa_service_frame, enc_oa_service_frame, decode_oa_service_frame).map_err(CallError::Refusal)?;
-        let reply = self.transport.exchange_frame(&frame).map_err(CallError::Transport)?;
+        let request = OAServiceFrame { version: 1, service: "abstraction.asks/operator@1".into(), method: "AnswerChoice".into(), arguments, timeout_ms: None };
+        let reply = service_exchange_timed(&self.transport, request)?;
         let reply = service_decode(&reply, decode_oa_service_reply).map_err(CallError::Refusal)?;
         if reply.version != 1 {
             return Err(CallError::Dispatch("unknown_version"));
@@ -16759,9 +17686,8 @@ impl<T: FrameTransport> QuestionOperator for QuestionOperatorClient<T> {
     fn dismiss_choice(&self, id: ::std::string::String) -> ::std::result::Result<ChoiceDecision, Self::Error> {
         let args = OAQuestionOperatorDismissChoiceArguments { id };
         let arguments = service_encode(&args, service_check_oa_question_operator_dismiss_choice_arguments, enc_oa_question_operator_dismiss_choice_arguments, decode_oa_question_operator_dismiss_choice_arguments).map_err(CallError::Refusal)?;
-        let request = OAServiceFrame { version: 1, service: "abstraction.asks/operator@1".into(), method: "DismissChoice".into(), arguments };
-        let frame = service_encode(&request, service_check_oa_service_frame, enc_oa_service_frame, decode_oa_service_frame).map_err(CallError::Refusal)?;
-        let reply = self.transport.exchange_frame(&frame).map_err(CallError::Transport)?;
+        let request = OAServiceFrame { version: 1, service: "abstraction.asks/operator@1".into(), method: "DismissChoice".into(), arguments, timeout_ms: None };
+        let reply = service_exchange_timed(&self.transport, request)?;
         let reply = service_decode(&reply, decode_oa_service_reply).map_err(CallError::Refusal)?;
         if reply.version != 1 {
             return Err(CallError::Dispatch("unknown_version"));
@@ -16783,9 +17709,8 @@ impl<T: FrameTransport> QuestionOperator for QuestionOperatorClient<T> {
     fn list_questions(&self, cursor: ::std::string::String, limit: i64) -> ::std::result::Result<OperatorPage, Self::Error> {
         let args = OAQuestionOperatorListQuestionsArguments { cursor, limit };
         let arguments = service_encode(&args, service_check_oa_question_operator_list_questions_arguments, enc_oa_question_operator_list_questions_arguments, decode_oa_question_operator_list_questions_arguments).map_err(CallError::Refusal)?;
-        let request = OAServiceFrame { version: 1, service: "abstraction.asks/operator@1".into(), method: "ListQuestions".into(), arguments };
-        let frame = service_encode(&request, service_check_oa_service_frame, enc_oa_service_frame, decode_oa_service_frame).map_err(CallError::Refusal)?;
-        let reply = self.transport.exchange_frame(&frame).map_err(CallError::Transport)?;
+        let request = OAServiceFrame { version: 1, service: "abstraction.asks/operator@1".into(), method: "ListQuestions".into(), arguments, timeout_ms: None };
+        let reply = service_exchange_timed(&self.transport, request)?;
         let reply = service_decode(&reply, decode_oa_service_reply).map_err(CallError::Refusal)?;
         if reply.version != 1 {
             return Err(CallError::Dispatch("unknown_version"));
@@ -16807,9 +17732,8 @@ impl<T: FrameTransport> QuestionOperator for QuestionOperatorClient<T> {
     fn answer_question(&self, id: ::std::string::String, option: ::std::string::String) -> ::std::result::Result<OperatorDecision, Self::Error> {
         let args = OAQuestionOperatorAnswerQuestionArguments { id, option };
         let arguments = service_encode(&args, service_check_oa_question_operator_answer_question_arguments, enc_oa_question_operator_answer_question_arguments, decode_oa_question_operator_answer_question_arguments).map_err(CallError::Refusal)?;
-        let request = OAServiceFrame { version: 1, service: "abstraction.asks/operator@1".into(), method: "AnswerQuestion".into(), arguments };
-        let frame = service_encode(&request, service_check_oa_service_frame, enc_oa_service_frame, decode_oa_service_frame).map_err(CallError::Refusal)?;
-        let reply = self.transport.exchange_frame(&frame).map_err(CallError::Transport)?;
+        let request = OAServiceFrame { version: 1, service: "abstraction.asks/operator@1".into(), method: "AnswerQuestion".into(), arguments, timeout_ms: None };
+        let reply = service_exchange_timed(&self.transport, request)?;
         let reply = service_decode(&reply, decode_oa_service_reply).map_err(CallError::Refusal)?;
         if reply.version != 1 {
             return Err(CallError::Dispatch("unknown_version"));
@@ -16831,9 +17755,8 @@ impl<T: FrameTransport> QuestionOperator for QuestionOperatorClient<T> {
     fn retire_question(&self, id: ::std::string::String) -> ::std::result::Result<OperatorRetirement, Self::Error> {
         let args = OAQuestionOperatorRetireQuestionArguments { id };
         let arguments = service_encode(&args, service_check_oa_question_operator_retire_question_arguments, enc_oa_question_operator_retire_question_arguments, decode_oa_question_operator_retire_question_arguments).map_err(CallError::Refusal)?;
-        let request = OAServiceFrame { version: 1, service: "abstraction.asks/operator@1".into(), method: "RetireQuestion".into(), arguments };
-        let frame = service_encode(&request, service_check_oa_service_frame, enc_oa_service_frame, decode_oa_service_frame).map_err(CallError::Refusal)?;
-        let reply = self.transport.exchange_frame(&frame).map_err(CallError::Transport)?;
+        let request = OAServiceFrame { version: 1, service: "abstraction.asks/operator@1".into(), method: "RetireQuestion".into(), arguments, timeout_ms: None };
+        let reply = service_exchange_timed(&self.transport, request)?;
         let reply = service_decode(&reply, decode_oa_service_reply).map_err(CallError::Refusal)?;
         if reply.version != 1 {
             return Err(CallError::Dispatch("unknown_version"));
@@ -16855,9 +17778,8 @@ impl<T: FrameTransport> QuestionOperator for QuestionOperatorClient<T> {
     fn read_attributed_question(&self, id: ::std::string::String) -> ::std::result::Result<AttributedQuestion, Self::Error> {
         let args = OAQuestionOperatorReadAttributedQuestionArguments { id };
         let arguments = service_encode(&args, service_check_oa_question_operator_read_attributed_question_arguments, enc_oa_question_operator_read_attributed_question_arguments, decode_oa_question_operator_read_attributed_question_arguments).map_err(CallError::Refusal)?;
-        let request = OAServiceFrame { version: 1, service: "abstraction.asks/operator@1".into(), method: "ReadAttributedQuestion".into(), arguments };
-        let frame = service_encode(&request, service_check_oa_service_frame, enc_oa_service_frame, decode_oa_service_frame).map_err(CallError::Refusal)?;
-        let reply = self.transport.exchange_frame(&frame).map_err(CallError::Transport)?;
+        let request = OAServiceFrame { version: 1, service: "abstraction.asks/operator@1".into(), method: "ReadAttributedQuestion".into(), arguments, timeout_ms: None };
+        let reply = service_exchange_timed(&self.transport, request)?;
         let reply = service_decode(&reply, decode_oa_service_reply).map_err(CallError::Refusal)?;
         if reply.version != 1 {
             return Err(CallError::Dispatch("unknown_version"));
@@ -16879,9 +17801,8 @@ impl<T: FrameTransport> QuestionOperator for QuestionOperatorClient<T> {
     fn read_choice_details(&self, id: ::std::string::String) -> ::std::result::Result<ChoiceDetails, Self::Error> {
         let args = OAQuestionOperatorReadChoiceDetailsArguments { id };
         let arguments = service_encode(&args, service_check_oa_question_operator_read_choice_details_arguments, enc_oa_question_operator_read_choice_details_arguments, decode_oa_question_operator_read_choice_details_arguments).map_err(CallError::Refusal)?;
-        let request = OAServiceFrame { version: 1, service: "abstraction.asks/operator@1".into(), method: "ReadChoiceDetails".into(), arguments };
-        let frame = service_encode(&request, service_check_oa_service_frame, enc_oa_service_frame, decode_oa_service_frame).map_err(CallError::Refusal)?;
-        let reply = self.transport.exchange_frame(&frame).map_err(CallError::Transport)?;
+        let request = OAServiceFrame { version: 1, service: "abstraction.asks/operator@1".into(), method: "ReadChoiceDetails".into(), arguments, timeout_ms: None };
+        let reply = service_exchange_timed(&self.transport, request)?;
         let reply = service_decode(&reply, decode_oa_service_reply).map_err(CallError::Refusal)?;
         if reply.version != 1 {
             return Err(CallError::Dispatch("unknown_version"));
@@ -16903,9 +17824,8 @@ impl<T: FrameTransport> QuestionOperator for QuestionOperatorClient<T> {
     fn read_question_asker(&self, id: ::std::string::String) -> ::std::result::Result<QuestionAsker, Self::Error> {
         let args = OAQuestionOperatorReadQuestionAskerArguments { id };
         let arguments = service_encode(&args, service_check_oa_question_operator_read_question_asker_arguments, enc_oa_question_operator_read_question_asker_arguments, decode_oa_question_operator_read_question_asker_arguments).map_err(CallError::Refusal)?;
-        let request = OAServiceFrame { version: 1, service: "abstraction.asks/operator@1".into(), method: "ReadQuestionAsker".into(), arguments };
-        let frame = service_encode(&request, service_check_oa_service_frame, enc_oa_service_frame, decode_oa_service_frame).map_err(CallError::Refusal)?;
-        let reply = self.transport.exchange_frame(&frame).map_err(CallError::Transport)?;
+        let request = OAServiceFrame { version: 1, service: "abstraction.asks/operator@1".into(), method: "ReadQuestionAsker".into(), arguments, timeout_ms: None };
+        let reply = service_exchange_timed(&self.transport, request)?;
         let reply = service_decode(&reply, decode_oa_service_reply).map_err(CallError::Refusal)?;
         if reply.version != 1 {
             return Err(CallError::Dispatch("unknown_version"));
@@ -16927,9 +17847,8 @@ impl<T: FrameTransport> QuestionOperator for QuestionOperatorClient<T> {
     fn answer_question_if_pending(&self, id: ::std::string::String, option: ::std::string::String) -> ::std::result::Result<OperatorDecision, Self::Error> {
         let args = OAQuestionOperatorAnswerQuestionIfPendingArguments { id, option };
         let arguments = service_encode(&args, service_check_oa_question_operator_answer_question_if_pending_arguments, enc_oa_question_operator_answer_question_if_pending_arguments, decode_oa_question_operator_answer_question_if_pending_arguments).map_err(CallError::Refusal)?;
-        let request = OAServiceFrame { version: 1, service: "abstraction.asks/operator@1".into(), method: "AnswerQuestionIfPending".into(), arguments };
-        let frame = service_encode(&request, service_check_oa_service_frame, enc_oa_service_frame, decode_oa_service_frame).map_err(CallError::Refusal)?;
-        let reply = self.transport.exchange_frame(&frame).map_err(CallError::Transport)?;
+        let request = OAServiceFrame { version: 1, service: "abstraction.asks/operator@1".into(), method: "AnswerQuestionIfPending".into(), arguments, timeout_ms: None };
+        let reply = service_exchange_timed(&self.transport, request)?;
         let reply = service_decode(&reply, decode_oa_service_reply).map_err(CallError::Refusal)?;
         if reply.version != 1 {
             return Err(CallError::Dispatch("unknown_version"));
@@ -16951,9 +17870,8 @@ impl<T: FrameTransport> QuestionOperator for QuestionOperatorClient<T> {
     fn list_answers(&self, cursor: ::std::string::String, limit: i64) -> ::std::result::Result<AnswerEntryPage, Self::Error> {
         let args = OAQuestionOperatorListAnswersArguments { cursor, limit };
         let arguments = service_encode(&args, service_check_oa_question_operator_list_answers_arguments, enc_oa_question_operator_list_answers_arguments, decode_oa_question_operator_list_answers_arguments).map_err(CallError::Refusal)?;
-        let request = OAServiceFrame { version: 1, service: "abstraction.asks/operator@1".into(), method: "ListAnswers".into(), arguments };
-        let frame = service_encode(&request, service_check_oa_service_frame, enc_oa_service_frame, decode_oa_service_frame).map_err(CallError::Refusal)?;
-        let reply = self.transport.exchange_frame(&frame).map_err(CallError::Transport)?;
+        let request = OAServiceFrame { version: 1, service: "abstraction.asks/operator@1".into(), method: "ListAnswers".into(), arguments, timeout_ms: None };
+        let reply = service_exchange_timed(&self.transport, request)?;
         let reply = service_decode(&reply, decode_oa_service_reply).map_err(CallError::Refusal)?;
         if reply.version != 1 {
             return Err(CallError::Dispatch("unknown_version"));
@@ -16970,6 +17888,42 @@ impl<T: FrameTransport> QuestionOperator for QuestionOperatorClient<T> {
         }
         let result = service_decode(&reply.payload, decode_oa_question_operator_list_answers_result).map_err(CallError::Refusal)?;
         Ok(result.value)
+    }
+
+    fn observe(&self, cursor: ::std::string::String, wait_ms: i64) -> ::std::result::Result<OccurrenceChangePage, Self::Error> {
+        let args = OAQuestionOperatorObserveArguments { cursor, wait_ms };
+        let arguments = service_encode(&args, service_check_oa_question_operator_observe_arguments, enc_oa_question_operator_observe_arguments, decode_oa_question_operator_observe_arguments).map_err(CallError::Refusal)?;
+        let request = OAServiceFrame { version: 1, service: "abstraction.asks/operator@1".into(), method: "Observe".into(), arguments, timeout_ms: None };
+        let reply = service_exchange_timed(&self.transport, request)?;
+        let reply = service_decode(&reply, decode_oa_service_reply).map_err(CallError::Refusal)?;
+        if reply.version != 1 {
+            return Err(CallError::Dispatch("unknown_version"));
+        }
+        if reply.service != "abstraction.asks/operator@1" || reply.method != "Observe" {
+            return Err(CallError::Dispatch("mismatched_response"));
+        }
+        if !reply.ok {
+            let error = service_decode(&reply.payload, decode_oa_service_error).map_err(CallError::Refusal)?;
+            if error.code.is_empty() {
+                return Err(CallError::Dispatch("invalid_error"));
+            }
+            return Err(CallError::Service(ServiceError { code: error.code, message: error.message }));
+        }
+        let result = service_decode(&reply.payload, decode_oa_question_operator_observe_result).map_err(CallError::Refusal)?;
+        Ok(result.value)
+    }
+}
+
+impl<T: FrameTransport> QuestionOperatorClient<T> {
+    pub fn observe_pages(&self, cursor: ::std::string::String, wait_ms: i64) -> impl ::std::iter::Iterator<Item=::std::result::Result<OccurrenceChangePage,CallError<T::Error>>> + '_ {
+        let mut cursor=cursor; let mut _observe_invalid=!(0..=30000).contains(&wait_ms); let mut _observe_closed=false;
+        ::std::iter::from_fn(move || {
+            if _observe_closed {return None;}
+            if _observe_invalid {_observe_invalid=false;_observe_closed=true;return Some(Err(CallError::Dispatch("invalid_request")));}
+            let _observe_result=self.observe(cursor.clone(),wait_ms);
+            if let Ok(ref _observe_page)=_observe_result {cursor=_observe_page.next.clone();}
+            Some(_observe_result)
+        })
     }
 }
 
@@ -17053,9 +18007,8 @@ impl<T: FrameTransport> ChoiceApplication for ChoiceApplicationClient<T> {
     fn ask(&self, request: ChoiceRequest) -> ::std::result::Result<ChoiceObservation, Self::Error> {
         let args = OAChoiceApplicationAskArguments { request };
         let arguments = service_encode(&args, service_check_oa_choice_application_ask_arguments, enc_oa_choice_application_ask_arguments, decode_oa_choice_application_ask_arguments).map_err(CallError::Refusal)?;
-        let request = OAServiceFrame { version: 1, service: "abstraction.asks/application@2".into(), method: "Ask".into(), arguments };
-        let frame = service_encode(&request, service_check_oa_service_frame, enc_oa_service_frame, decode_oa_service_frame).map_err(CallError::Refusal)?;
-        let reply = self.transport.exchange_frame(&frame).map_err(CallError::Transport)?;
+        let request = OAServiceFrame { version: 1, service: "abstraction.asks/application@2".into(), method: "Ask".into(), arguments, timeout_ms: None };
+        let reply = service_exchange_timed(&self.transport, request)?;
         let reply = service_decode(&reply, decode_oa_service_reply).map_err(CallError::Refusal)?;
         if reply.version != 1 {
             return Err(CallError::Dispatch("unknown_version"));
@@ -17077,9 +18030,8 @@ impl<T: FrameTransport> ChoiceApplication for ChoiceApplicationClient<T> {
     fn observe(&self, request_ref: RequestRef, wait_ms: i64) -> ::std::result::Result<ChoiceObservation, Self::Error> {
         let args = OAChoiceApplicationObserveArguments { request_ref, wait_ms };
         let arguments = service_encode(&args, service_check_oa_choice_application_observe_arguments, enc_oa_choice_application_observe_arguments, decode_oa_choice_application_observe_arguments).map_err(CallError::Refusal)?;
-        let request = OAServiceFrame { version: 1, service: "abstraction.asks/application@2".into(), method: "Observe".into(), arguments };
-        let frame = service_encode(&request, service_check_oa_service_frame, enc_oa_service_frame, decode_oa_service_frame).map_err(CallError::Refusal)?;
-        let reply = self.transport.exchange_frame(&frame).map_err(CallError::Transport)?;
+        let request = OAServiceFrame { version: 1, service: "abstraction.asks/application@2".into(), method: "Observe".into(), arguments, timeout_ms: None };
+        let reply = service_exchange_timed(&self.transport, request)?;
         let reply = service_decode(&reply, decode_oa_service_reply).map_err(CallError::Refusal)?;
         if reply.version != 1 {
             return Err(CallError::Dispatch("unknown_version"));
@@ -17101,9 +18053,8 @@ impl<T: FrameTransport> ChoiceApplication for ChoiceApplicationClient<T> {
     fn answer(&self, request_ref: RequestRef, option: ::std::string::String, if_pending: bool) -> ::std::result::Result<ChoiceDecision, Self::Error> {
         let args = OAChoiceApplicationAnswerArguments { request_ref, option, if_pending };
         let arguments = service_encode(&args, service_check_oa_choice_application_answer_arguments, enc_oa_choice_application_answer_arguments, decode_oa_choice_application_answer_arguments).map_err(CallError::Refusal)?;
-        let request = OAServiceFrame { version: 1, service: "abstraction.asks/application@2".into(), method: "Answer".into(), arguments };
-        let frame = service_encode(&request, service_check_oa_service_frame, enc_oa_service_frame, decode_oa_service_frame).map_err(CallError::Refusal)?;
-        let reply = self.transport.exchange_frame(&frame).map_err(CallError::Transport)?;
+        let request = OAServiceFrame { version: 1, service: "abstraction.asks/application@2".into(), method: "Answer".into(), arguments, timeout_ms: None };
+        let reply = service_exchange_timed(&self.transport, request)?;
         let reply = service_decode(&reply, decode_oa_service_reply).map_err(CallError::Refusal)?;
         if reply.version != 1 {
             return Err(CallError::Dispatch("unknown_version"));
@@ -17125,9 +18076,8 @@ impl<T: FrameTransport> ChoiceApplication for ChoiceApplicationClient<T> {
     fn dismiss(&self, request_ref: RequestRef) -> ::std::result::Result<ChoiceDecision, Self::Error> {
         let args = OAChoiceApplicationDismissArguments { request_ref };
         let arguments = service_encode(&args, service_check_oa_choice_application_dismiss_arguments, enc_oa_choice_application_dismiss_arguments, decode_oa_choice_application_dismiss_arguments).map_err(CallError::Refusal)?;
-        let request = OAServiceFrame { version: 1, service: "abstraction.asks/application@2".into(), method: "Dismiss".into(), arguments };
-        let frame = service_encode(&request, service_check_oa_service_frame, enc_oa_service_frame, decode_oa_service_frame).map_err(CallError::Refusal)?;
-        let reply = self.transport.exchange_frame(&frame).map_err(CallError::Transport)?;
+        let request = OAServiceFrame { version: 1, service: "abstraction.asks/application@2".into(), method: "Dismiss".into(), arguments, timeout_ms: None };
+        let reply = service_exchange_timed(&self.transport, request)?;
         let reply = service_decode(&reply, decode_oa_service_reply).map_err(CallError::Refusal)?;
         if reply.version != 1 {
             return Err(CallError::Dispatch("unknown_version"));
@@ -17149,9 +18099,8 @@ impl<T: FrameTransport> ChoiceApplication for ChoiceApplicationClient<T> {
     fn share_choice(&self, request: ChoiceRequest, assistant_options: ::std::vec::Vec<::std::string::String>) -> ::std::result::Result<ChoiceObservation, Self::Error> {
         let args = OAChoiceApplicationShareChoiceArguments { request, assistant_options };
         let arguments = service_encode(&args, service_check_oa_choice_application_share_choice_arguments, enc_oa_choice_application_share_choice_arguments, decode_oa_choice_application_share_choice_arguments).map_err(CallError::Refusal)?;
-        let request = OAServiceFrame { version: 1, service: "abstraction.asks/application@2".into(), method: "ShareChoice".into(), arguments };
-        let frame = service_encode(&request, service_check_oa_service_frame, enc_oa_service_frame, decode_oa_service_frame).map_err(CallError::Refusal)?;
-        let reply = self.transport.exchange_frame(&frame).map_err(CallError::Transport)?;
+        let request = OAServiceFrame { version: 1, service: "abstraction.asks/application@2".into(), method: "ShareChoice".into(), arguments, timeout_ms: None };
+        let reply = service_exchange_timed(&self.transport, request)?;
         let reply = service_decode(&reply, decode_oa_service_reply).map_err(CallError::Refusal)?;
         if reply.version != 1 {
             return Err(CallError::Dispatch("unknown_version"));
@@ -17173,9 +18122,8 @@ impl<T: FrameTransport> ChoiceApplication for ChoiceApplicationClient<T> {
     fn acknowledge(&self, request_ref: RequestRef, answer: ChoiceAnswer) -> ::std::result::Result<ChoiceAcknowledgement, Self::Error> {
         let args = OAChoiceApplicationAcknowledgeArguments { request_ref, answer };
         let arguments = service_encode(&args, service_check_oa_choice_application_acknowledge_arguments, enc_oa_choice_application_acknowledge_arguments, decode_oa_choice_application_acknowledge_arguments).map_err(CallError::Refusal)?;
-        let request = OAServiceFrame { version: 1, service: "abstraction.asks/application@2".into(), method: "Acknowledge".into(), arguments };
-        let frame = service_encode(&request, service_check_oa_service_frame, enc_oa_service_frame, decode_oa_service_frame).map_err(CallError::Refusal)?;
-        let reply = self.transport.exchange_frame(&frame).map_err(CallError::Transport)?;
+        let request = OAServiceFrame { version: 1, service: "abstraction.asks/application@2".into(), method: "Acknowledge".into(), arguments, timeout_ms: None };
+        let reply = service_exchange_timed(&self.transport, request)?;
         let reply = service_decode(&reply, decode_oa_service_reply).map_err(CallError::Refusal)?;
         if reply.version != 1 {
             return Err(CallError::Dispatch("unknown_version"));
@@ -17273,9 +18221,8 @@ impl<T: FrameTransport> QuestionResponder for QuestionResponderClient<T> {
     fn list_answerable(&self, cursor: ::std::string::String, limit: i64) -> ::std::result::Result<OperatorPage, Self::Error> {
         let args = OAQuestionResponderListAnswerableArguments { cursor, limit };
         let arguments = service_encode(&args, service_check_oa_question_responder_list_answerable_arguments, enc_oa_question_responder_list_answerable_arguments, decode_oa_question_responder_list_answerable_arguments).map_err(CallError::Refusal)?;
-        let request = OAServiceFrame { version: 1, service: "abstraction.asks/responder@1".into(), method: "ListAnswerable".into(), arguments };
-        let frame = service_encode(&request, service_check_oa_service_frame, enc_oa_service_frame, decode_oa_service_frame).map_err(CallError::Refusal)?;
-        let reply = self.transport.exchange_frame(&frame).map_err(CallError::Transport)?;
+        let request = OAServiceFrame { version: 1, service: "abstraction.asks/responder@1".into(), method: "ListAnswerable".into(), arguments, timeout_ms: None };
+        let reply = service_exchange_timed(&self.transport, request)?;
         let reply = service_decode(&reply, decode_oa_service_reply).map_err(CallError::Refusal)?;
         if reply.version != 1 {
             return Err(CallError::Dispatch("unknown_version"));
@@ -17297,9 +18244,8 @@ impl<T: FrameTransport> QuestionResponder for QuestionResponderClient<T> {
     fn answer(&self, id: ::std::string::String, option: ::std::string::String) -> ::std::result::Result<ResponderDecision, Self::Error> {
         let args = OAQuestionResponderAnswerArguments { id, option };
         let arguments = service_encode(&args, service_check_oa_question_responder_answer_arguments, enc_oa_question_responder_answer_arguments, decode_oa_question_responder_answer_arguments).map_err(CallError::Refusal)?;
-        let request = OAServiceFrame { version: 1, service: "abstraction.asks/responder@1".into(), method: "Answer".into(), arguments };
-        let frame = service_encode(&request, service_check_oa_service_frame, enc_oa_service_frame, decode_oa_service_frame).map_err(CallError::Refusal)?;
-        let reply = self.transport.exchange_frame(&frame).map_err(CallError::Transport)?;
+        let request = OAServiceFrame { version: 1, service: "abstraction.asks/responder@1".into(), method: "Answer".into(), arguments, timeout_ms: None };
+        let reply = service_exchange_timed(&self.transport, request)?;
         let reply = service_decode(&reply, decode_oa_service_reply).map_err(CallError::Refusal)?;
         if reply.version != 1 {
             return Err(CallError::Dispatch("unknown_version"));
@@ -17321,9 +18267,8 @@ impl<T: FrameTransport> QuestionResponder for QuestionResponderClient<T> {
     fn list_choices(&self, cursor: ::std::string::String, limit: i64) -> ::std::result::Result<AnswerableChoicePage, Self::Error> {
         let args = OAQuestionResponderListChoicesArguments { cursor, limit };
         let arguments = service_encode(&args, service_check_oa_question_responder_list_choices_arguments, enc_oa_question_responder_list_choices_arguments, decode_oa_question_responder_list_choices_arguments).map_err(CallError::Refusal)?;
-        let request = OAServiceFrame { version: 1, service: "abstraction.asks/responder@1".into(), method: "ListChoices".into(), arguments };
-        let frame = service_encode(&request, service_check_oa_service_frame, enc_oa_service_frame, decode_oa_service_frame).map_err(CallError::Refusal)?;
-        let reply = self.transport.exchange_frame(&frame).map_err(CallError::Transport)?;
+        let request = OAServiceFrame { version: 1, service: "abstraction.asks/responder@1".into(), method: "ListChoices".into(), arguments, timeout_ms: None };
+        let reply = service_exchange_timed(&self.transport, request)?;
         let reply = service_decode(&reply, decode_oa_service_reply).map_err(CallError::Refusal)?;
         if reply.version != 1 {
             return Err(CallError::Dispatch("unknown_version"));
@@ -17345,9 +18290,8 @@ impl<T: FrameTransport> QuestionResponder for QuestionResponderClient<T> {
     fn request_answering(&self) -> ::std::result::Result<OAImported3, Self::Error> {
         let args = OAQuestionResponderRequestAnsweringArguments {};
         let arguments = service_encode(&args, service_check_oa_question_responder_request_answering_arguments, enc_oa_question_responder_request_answering_arguments, decode_oa_question_responder_request_answering_arguments).map_err(CallError::Refusal)?;
-        let request = OAServiceFrame { version: 1, service: "abstraction.asks/responder@1".into(), method: "RequestAnswering".into(), arguments };
-        let frame = service_encode(&request, service_check_oa_service_frame, enc_oa_service_frame, decode_oa_service_frame).map_err(CallError::Refusal)?;
-        let reply = self.transport.exchange_frame(&frame).map_err(CallError::Transport)?;
+        let request = OAServiceFrame { version: 1, service: "abstraction.asks/responder@1".into(), method: "RequestAnswering".into(), arguments, timeout_ms: None };
+        let reply = service_exchange_timed(&self.transport, request)?;
         let reply = service_decode(&reply, decode_oa_service_reply).map_err(CallError::Refusal)?;
         if reply.version != 1 {
             return Err(CallError::Dispatch("unknown_version"));
@@ -17369,9 +18313,8 @@ impl<T: FrameTransport> QuestionResponder for QuestionResponderClient<T> {
     fn answer_choice(&self, id: ::std::string::String, option: ::std::string::String) -> ::std::result::Result<ChoiceDecision, Self::Error> {
         let args = OAQuestionResponderAnswerChoiceArguments { id, option };
         let arguments = service_encode(&args, service_check_oa_question_responder_answer_choice_arguments, enc_oa_question_responder_answer_choice_arguments, decode_oa_question_responder_answer_choice_arguments).map_err(CallError::Refusal)?;
-        let request = OAServiceFrame { version: 1, service: "abstraction.asks/responder@1".into(), method: "AnswerChoice".into(), arguments };
-        let frame = service_encode(&request, service_check_oa_service_frame, enc_oa_service_frame, decode_oa_service_frame).map_err(CallError::Refusal)?;
-        let reply = self.transport.exchange_frame(&frame).map_err(CallError::Transport)?;
+        let request = OAServiceFrame { version: 1, service: "abstraction.asks/responder@1".into(), method: "AnswerChoice".into(), arguments, timeout_ms: None };
+        let reply = service_exchange_timed(&self.transport, request)?;
         let reply = service_decode(&reply, decode_oa_service_reply).map_err(CallError::Refusal)?;
         if reply.version != 1 {
             return Err(CallError::Dispatch("unknown_version"));
@@ -17431,9 +18374,8 @@ impl<T: FrameTransport> PermissionApplication for PermissionApplicationClient<T>
     fn request(&self, request: PermissionIntent) -> ::std::result::Result<PermissionObservation, Self::Error> {
         let args = OAPermissionApplicationRequestArguments { request };
         let arguments = service_encode(&args, service_check_oa_permission_application_request_arguments, enc_oa_permission_application_request_arguments, decode_oa_permission_application_request_arguments).map_err(CallError::Refusal)?;
-        let request = OAServiceFrame { version: 1, service: "abstraction.asks/permission@1".into(), method: "Request".into(), arguments };
-        let frame = service_encode(&request, service_check_oa_service_frame, enc_oa_service_frame, decode_oa_service_frame).map_err(CallError::Refusal)?;
-        let reply = self.transport.exchange_frame(&frame).map_err(CallError::Transport)?;
+        let request = OAServiceFrame { version: 1, service: "abstraction.asks/permission@1".into(), method: "Request".into(), arguments, timeout_ms: None };
+        let reply = service_exchange_timed(&self.transport, request)?;
         let reply = service_decode(&reply, decode_oa_service_reply).map_err(CallError::Refusal)?;
         if reply.version != 1 {
             return Err(CallError::Dispatch("unknown_version"));
@@ -17456,9 +18398,8 @@ impl<T: FrameTransport> PermissionApplication for PermissionApplicationClient<T>
     fn observe(&self, request_key: ::std::string::String, wait_ms: i64) -> ::std::result::Result<PermissionObservation, Self::Error> {
         let args = OAPermissionApplicationObserveArguments { request_key, wait_ms };
         let arguments = service_encode(&args, service_check_oa_permission_application_observe_arguments, enc_oa_permission_application_observe_arguments, decode_oa_permission_application_observe_arguments).map_err(CallError::Refusal)?;
-        let request = OAServiceFrame { version: 1, service: "abstraction.asks/permission@1".into(), method: "Observe".into(), arguments };
-        let frame = service_encode(&request, service_check_oa_service_frame, enc_oa_service_frame, decode_oa_service_frame).map_err(CallError::Refusal)?;
-        let reply = self.transport.exchange_frame(&frame).map_err(CallError::Transport)?;
+        let request = OAServiceFrame { version: 1, service: "abstraction.asks/permission@1".into(), method: "Observe".into(), arguments, timeout_ms: None };
+        let reply = service_exchange_timed(&self.transport, request)?;
         let reply = service_decode(&reply, decode_oa_service_reply).map_err(CallError::Refusal)?;
         if reply.version != 1 {
             return Err(CallError::Dispatch("unknown_version"));
@@ -17481,9 +18422,8 @@ impl<T: FrameTransport> PermissionApplication for PermissionApplicationClient<T>
     fn observe_question(&self, id: ::std::string::String, wait_ms: i64) -> ::std::result::Result<PendingQuestion, Self::Error> {
         let args = OAPermissionApplicationObserveQuestionArguments { id, wait_ms };
         let arguments = service_encode(&args, service_check_oa_permission_application_observe_question_arguments, enc_oa_permission_application_observe_question_arguments, decode_oa_permission_application_observe_question_arguments).map_err(CallError::Refusal)?;
-        let request = OAServiceFrame { version: 1, service: "abstraction.asks/permission@1".into(), method: "ObserveQuestion".into(), arguments };
-        let frame = service_encode(&request, service_check_oa_service_frame, enc_oa_service_frame, decode_oa_service_frame).map_err(CallError::Refusal)?;
-        let reply = self.transport.exchange_frame(&frame).map_err(CallError::Transport)?;
+        let request = OAServiceFrame { version: 1, service: "abstraction.asks/permission@1".into(), method: "ObserveQuestion".into(), arguments, timeout_ms: None };
+        let reply = service_exchange_timed(&self.transport, request)?;
         let reply = service_decode(&reply, decode_oa_service_reply).map_err(CallError::Refusal)?;
         if reply.version != 1 {
             return Err(CallError::Dispatch("unknown_version"));
@@ -17533,9 +18473,8 @@ impl<T: FrameTransport> PermissionOperator for PermissionOperatorClient<T> {
     fn list_permissions(&self, cursor: ::std::string::String, limit: i64) -> ::std::result::Result<OperatorPage, Self::Error> {
         let args = OAPermissionOperatorListPermissionsArguments { cursor, limit };
         let arguments = service_encode(&args, service_check_oa_permission_operator_list_permissions_arguments, enc_oa_permission_operator_list_permissions_arguments, decode_oa_permission_operator_list_permissions_arguments).map_err(CallError::Refusal)?;
-        let request = OAServiceFrame { version: 1, service: "abstraction.asks/permission-operator@1".into(), method: "ListPermissions".into(), arguments };
-        let frame = service_encode(&request, service_check_oa_service_frame, enc_oa_service_frame, decode_oa_service_frame).map_err(CallError::Refusal)?;
-        let reply = self.transport.exchange_frame(&frame).map_err(CallError::Transport)?;
+        let request = OAServiceFrame { version: 1, service: "abstraction.asks/permission-operator@1".into(), method: "ListPermissions".into(), arguments, timeout_ms: None };
+        let reply = service_exchange_timed(&self.transport, request)?;
         let reply = service_decode(&reply, decode_oa_service_reply).map_err(CallError::Refusal)?;
         if reply.version != 1 {
             return Err(CallError::Dispatch("unknown_version"));
@@ -17557,9 +18496,8 @@ impl<T: FrameTransport> PermissionOperator for PermissionOperatorClient<T> {
     fn read_permission_details(&self, id: ::std::string::String) -> ::std::result::Result<TypedPermissionDetails, Self::Error> {
         let args = OAPermissionOperatorReadPermissionDetailsArguments { id };
         let arguments = service_encode(&args, service_check_oa_permission_operator_read_permission_details_arguments, enc_oa_permission_operator_read_permission_details_arguments, decode_oa_permission_operator_read_permission_details_arguments).map_err(CallError::Refusal)?;
-        let request = OAServiceFrame { version: 1, service: "abstraction.asks/permission-operator@1".into(), method: "ReadPermissionDetails".into(), arguments };
-        let frame = service_encode(&request, service_check_oa_service_frame, enc_oa_service_frame, decode_oa_service_frame).map_err(CallError::Refusal)?;
-        let reply = self.transport.exchange_frame(&frame).map_err(CallError::Transport)?;
+        let request = OAServiceFrame { version: 1, service: "abstraction.asks/permission-operator@1".into(), method: "ReadPermissionDetails".into(), arguments, timeout_ms: None };
+        let reply = service_exchange_timed(&self.transport, request)?;
         let reply = service_decode(&reply, decode_oa_service_reply).map_err(CallError::Refusal)?;
         if reply.version != 1 {
             return Err(CallError::Dispatch("unknown_version"));
@@ -17581,9 +18519,8 @@ impl<T: FrameTransport> PermissionOperator for PermissionOperatorClient<T> {
     fn answer_permission_if_pending(&self, id: ::std::string::String, option: ::std::string::String) -> ::std::result::Result<OperatorDecision, Self::Error> {
         let args = OAPermissionOperatorAnswerPermissionIfPendingArguments { id, option };
         let arguments = service_encode(&args, service_check_oa_permission_operator_answer_permission_if_pending_arguments, enc_oa_permission_operator_answer_permission_if_pending_arguments, decode_oa_permission_operator_answer_permission_if_pending_arguments).map_err(CallError::Refusal)?;
-        let request = OAServiceFrame { version: 1, service: "abstraction.asks/permission-operator@1".into(), method: "AnswerPermissionIfPending".into(), arguments };
-        let frame = service_encode(&request, service_check_oa_service_frame, enc_oa_service_frame, decode_oa_service_frame).map_err(CallError::Refusal)?;
-        let reply = self.transport.exchange_frame(&frame).map_err(CallError::Transport)?;
+        let request = OAServiceFrame { version: 1, service: "abstraction.asks/permission-operator@1".into(), method: "AnswerPermissionIfPending".into(), arguments, timeout_ms: None };
+        let reply = service_exchange_timed(&self.transport, request)?;
         let reply = service_decode(&reply, decode_oa_service_reply).map_err(CallError::Refusal)?;
         if reply.version != 1 {
             return Err(CallError::Dispatch("unknown_version"));
@@ -17650,9 +18587,8 @@ impl<T: FrameTransport> NotificationApplication for NotificationApplicationClien
     fn post(&self, request: NotificationRequest) -> ::std::result::Result<NotificationObservation, Self::Error> {
         let args = OANotificationApplicationPostArguments { request };
         let arguments = service_encode(&args, service_check_oa_notification_application_post_arguments, enc_oa_notification_application_post_arguments, decode_oa_notification_application_post_arguments).map_err(CallError::Refusal)?;
-        let request = OAServiceFrame { version: 1, service: "abstraction.asks/notification@1".into(), method: "Post".into(), arguments };
-        let frame = service_encode(&request, service_check_oa_service_frame, enc_oa_service_frame, decode_oa_service_frame).map_err(CallError::Refusal)?;
-        let reply = self.transport.exchange_frame(&frame).map_err(CallError::Transport)?;
+        let request = OAServiceFrame { version: 1, service: "abstraction.asks/notification@1".into(), method: "Post".into(), arguments, timeout_ms: None };
+        let reply = service_exchange_timed(&self.transport, request)?;
         let reply = service_decode(&reply, decode_oa_service_reply).map_err(CallError::Refusal)?;
         if reply.version != 1 {
             return Err(CallError::Dispatch("unknown_version"));
@@ -17674,9 +18610,8 @@ impl<T: FrameTransport> NotificationApplication for NotificationApplicationClien
     fn observe(&self, request_ref: RequestRef, wait_ms: i64) -> ::std::result::Result<NotificationObservation, Self::Error> {
         let args = OANotificationApplicationObserveArguments { request_ref, wait_ms };
         let arguments = service_encode(&args, service_check_oa_notification_application_observe_arguments, enc_oa_notification_application_observe_arguments, decode_oa_notification_application_observe_arguments).map_err(CallError::Refusal)?;
-        let request = OAServiceFrame { version: 1, service: "abstraction.asks/notification@1".into(), method: "Observe".into(), arguments };
-        let frame = service_encode(&request, service_check_oa_service_frame, enc_oa_service_frame, decode_oa_service_frame).map_err(CallError::Refusal)?;
-        let reply = self.transport.exchange_frame(&frame).map_err(CallError::Transport)?;
+        let request = OAServiceFrame { version: 1, service: "abstraction.asks/notification@1".into(), method: "Observe".into(), arguments, timeout_ms: None };
+        let reply = service_exchange_timed(&self.transport, request)?;
         let reply = service_decode(&reply, decode_oa_service_reply).map_err(CallError::Refusal)?;
         if reply.version != 1 {
             return Err(CallError::Dispatch("unknown_version"));
@@ -17698,9 +18633,8 @@ impl<T: FrameTransport> NotificationApplication for NotificationApplicationClien
     fn withdraw(&self, request_ref: RequestRef) -> ::std::result::Result<NotificationObservation, Self::Error> {
         let args = OANotificationApplicationWithdrawArguments { request_ref };
         let arguments = service_encode(&args, service_check_oa_notification_application_withdraw_arguments, enc_oa_notification_application_withdraw_arguments, decode_oa_notification_application_withdraw_arguments).map_err(CallError::Refusal)?;
-        let request = OAServiceFrame { version: 1, service: "abstraction.asks/notification@1".into(), method: "Withdraw".into(), arguments };
-        let frame = service_encode(&request, service_check_oa_service_frame, enc_oa_service_frame, decode_oa_service_frame).map_err(CallError::Refusal)?;
-        let reply = self.transport.exchange_frame(&frame).map_err(CallError::Transport)?;
+        let request = OAServiceFrame { version: 1, service: "abstraction.asks/notification@1".into(), method: "Withdraw".into(), arguments, timeout_ms: None };
+        let reply = service_exchange_timed(&self.transport, request)?;
         let reply = service_decode(&reply, decode_oa_service_reply).map_err(CallError::Refusal)?;
         if reply.version != 1 {
             return Err(CallError::Dispatch("unknown_version"));
@@ -17722,9 +18656,8 @@ impl<T: FrameTransport> NotificationApplication for NotificationApplicationClien
     fn acknowledge(&self, request_ref: RequestRef, result: NotificationResult) -> ::std::result::Result<ChoiceAcknowledgement, Self::Error> {
         let args = OANotificationApplicationAcknowledgeArguments { request_ref, result };
         let arguments = service_encode(&args, service_check_oa_notification_application_acknowledge_arguments, enc_oa_notification_application_acknowledge_arguments, decode_oa_notification_application_acknowledge_arguments).map_err(CallError::Refusal)?;
-        let request = OAServiceFrame { version: 1, service: "abstraction.asks/notification@1".into(), method: "Acknowledge".into(), arguments };
-        let frame = service_encode(&request, service_check_oa_service_frame, enc_oa_service_frame, decode_oa_service_frame).map_err(CallError::Refusal)?;
-        let reply = self.transport.exchange_frame(&frame).map_err(CallError::Transport)?;
+        let request = OAServiceFrame { version: 1, service: "abstraction.asks/notification@1".into(), method: "Acknowledge".into(), arguments, timeout_ms: None };
+        let reply = service_exchange_timed(&self.transport, request)?;
         let reply = service_decode(&reply, decode_oa_service_reply).map_err(CallError::Refusal)?;
         if reply.version != 1 {
             return Err(CallError::Dispatch("unknown_version"));
@@ -17773,6 +18706,13 @@ pub trait NotificationOperator {
     /// List per-program post counts for the last seven days under the same page
     /// rules (ASK-N6).
     fn list_notifiers(&self, cursor: ::std::string::String, limit: i64) -> ::std::result::Result<NotifierPage, Self::Error>;
+    /// Wait at most wait_ms for an admission, posting, action, dismissal,
+    /// withdrawal, expiry or removal after cursor. Return at once when changes
+    /// are ready. Operator authorization is rechecked after every read and
+    /// before records return. A wait that ends with none returns page with no
+    /// records. An earlier notification-operator@1 service answers
+    /// unknown_method.
+    fn observe(&self, cursor: ::std::string::String, wait_ms: i64) -> ::std::result::Result<NotificationChangePage, Self::Error>;
 }
 
 pub struct NotificationOperatorClient<T> {
@@ -17794,9 +18734,8 @@ impl<T: FrameTransport> NotificationOperator for NotificationOperatorClient<T> {
     fn list_notifications(&self, cursor: ::std::string::String, limit: i64) -> ::std::result::Result<NotificationPage, Self::Error> {
         let args = OANotificationOperatorListNotificationsArguments { cursor, limit };
         let arguments = service_encode(&args, service_check_oa_notification_operator_list_notifications_arguments, enc_oa_notification_operator_list_notifications_arguments, decode_oa_notification_operator_list_notifications_arguments).map_err(CallError::Refusal)?;
-        let request = OAServiceFrame { version: 1, service: "abstraction.asks/notification-operator@1".into(), method: "ListNotifications".into(), arguments };
-        let frame = service_encode(&request, service_check_oa_service_frame, enc_oa_service_frame, decode_oa_service_frame).map_err(CallError::Refusal)?;
-        let reply = self.transport.exchange_frame(&frame).map_err(CallError::Transport)?;
+        let request = OAServiceFrame { version: 1, service: "abstraction.asks/notification-operator@1".into(), method: "ListNotifications".into(), arguments, timeout_ms: None };
+        let reply = service_exchange_timed(&self.transport, request)?;
         let reply = service_decode(&reply, decode_oa_service_reply).map_err(CallError::Refusal)?;
         if reply.version != 1 {
             return Err(CallError::Dispatch("unknown_version"));
@@ -17818,9 +18757,8 @@ impl<T: FrameTransport> NotificationOperator for NotificationOperatorClient<T> {
     fn read_notification(&self, id: ::std::string::String) -> ::std::result::Result<NotificationRead, Self::Error> {
         let args = OANotificationOperatorReadNotificationArguments { id };
         let arguments = service_encode(&args, service_check_oa_notification_operator_read_notification_arguments, enc_oa_notification_operator_read_notification_arguments, decode_oa_notification_operator_read_notification_arguments).map_err(CallError::Refusal)?;
-        let request = OAServiceFrame { version: 1, service: "abstraction.asks/notification-operator@1".into(), method: "ReadNotification".into(), arguments };
-        let frame = service_encode(&request, service_check_oa_service_frame, enc_oa_service_frame, decode_oa_service_frame).map_err(CallError::Refusal)?;
-        let reply = self.transport.exchange_frame(&frame).map_err(CallError::Transport)?;
+        let request = OAServiceFrame { version: 1, service: "abstraction.asks/notification-operator@1".into(), method: "ReadNotification".into(), arguments, timeout_ms: None };
+        let reply = service_exchange_timed(&self.transport, request)?;
         let reply = service_decode(&reply, decode_oa_service_reply).map_err(CallError::Refusal)?;
         if reply.version != 1 {
             return Err(CallError::Dispatch("unknown_version"));
@@ -17842,9 +18780,8 @@ impl<T: FrameTransport> NotificationOperator for NotificationOperatorClient<T> {
     fn act(&self, id: ::std::string::String, action: ::std::string::String, presentation: ::std::string::String) -> ::std::result::Result<NotificationDecision, Self::Error> {
         let args = OANotificationOperatorActArguments { id, action, presentation };
         let arguments = service_encode(&args, service_check_oa_notification_operator_act_arguments, enc_oa_notification_operator_act_arguments, decode_oa_notification_operator_act_arguments).map_err(CallError::Refusal)?;
-        let request = OAServiceFrame { version: 1, service: "abstraction.asks/notification-operator@1".into(), method: "Act".into(), arguments };
-        let frame = service_encode(&request, service_check_oa_service_frame, enc_oa_service_frame, decode_oa_service_frame).map_err(CallError::Refusal)?;
-        let reply = self.transport.exchange_frame(&frame).map_err(CallError::Transport)?;
+        let request = OAServiceFrame { version: 1, service: "abstraction.asks/notification-operator@1".into(), method: "Act".into(), arguments, timeout_ms: None };
+        let reply = service_exchange_timed(&self.transport, request)?;
         let reply = service_decode(&reply, decode_oa_service_reply).map_err(CallError::Refusal)?;
         if reply.version != 1 {
             return Err(CallError::Dispatch("unknown_version"));
@@ -17866,9 +18803,8 @@ impl<T: FrameTransport> NotificationOperator for NotificationOperatorClient<T> {
     fn dismiss(&self, id: ::std::string::String) -> ::std::result::Result<NotificationDecision, Self::Error> {
         let args = OANotificationOperatorDismissArguments { id };
         let arguments = service_encode(&args, service_check_oa_notification_operator_dismiss_arguments, enc_oa_notification_operator_dismiss_arguments, decode_oa_notification_operator_dismiss_arguments).map_err(CallError::Refusal)?;
-        let request = OAServiceFrame { version: 1, service: "abstraction.asks/notification-operator@1".into(), method: "Dismiss".into(), arguments };
-        let frame = service_encode(&request, service_check_oa_service_frame, enc_oa_service_frame, decode_oa_service_frame).map_err(CallError::Refusal)?;
-        let reply = self.transport.exchange_frame(&frame).map_err(CallError::Transport)?;
+        let request = OAServiceFrame { version: 1, service: "abstraction.asks/notification-operator@1".into(), method: "Dismiss".into(), arguments, timeout_ms: None };
+        let reply = service_exchange_timed(&self.transport, request)?;
         let reply = service_decode(&reply, decode_oa_service_reply).map_err(CallError::Refusal)?;
         if reply.version != 1 {
             return Err(CallError::Dispatch("unknown_version"));
@@ -17890,9 +18826,8 @@ impl<T: FrameTransport> NotificationOperator for NotificationOperatorClient<T> {
     fn withdraw_program(&self, program: ::std::string::String) -> ::std::result::Result<NotificationDecision, Self::Error> {
         let args = OANotificationOperatorWithdrawProgramArguments { program };
         let arguments = service_encode(&args, service_check_oa_notification_operator_withdraw_program_arguments, enc_oa_notification_operator_withdraw_program_arguments, decode_oa_notification_operator_withdraw_program_arguments).map_err(CallError::Refusal)?;
-        let request = OAServiceFrame { version: 1, service: "abstraction.asks/notification-operator@1".into(), method: "WithdrawProgram".into(), arguments };
-        let frame = service_encode(&request, service_check_oa_service_frame, enc_oa_service_frame, decode_oa_service_frame).map_err(CallError::Refusal)?;
-        let reply = self.transport.exchange_frame(&frame).map_err(CallError::Transport)?;
+        let request = OAServiceFrame { version: 1, service: "abstraction.asks/notification-operator@1".into(), method: "WithdrawProgram".into(), arguments, timeout_ms: None };
+        let reply = service_exchange_timed(&self.transport, request)?;
         let reply = service_decode(&reply, decode_oa_service_reply).map_err(CallError::Refusal)?;
         if reply.version != 1 {
             return Err(CallError::Dispatch("unknown_version"));
@@ -17914,9 +18849,8 @@ impl<T: FrameTransport> NotificationOperator for NotificationOperatorClient<T> {
     fn list_notifiers(&self, cursor: ::std::string::String, limit: i64) -> ::std::result::Result<NotifierPage, Self::Error> {
         let args = OANotificationOperatorListNotifiersArguments { cursor, limit };
         let arguments = service_encode(&args, service_check_oa_notification_operator_list_notifiers_arguments, enc_oa_notification_operator_list_notifiers_arguments, decode_oa_notification_operator_list_notifiers_arguments).map_err(CallError::Refusal)?;
-        let request = OAServiceFrame { version: 1, service: "abstraction.asks/notification-operator@1".into(), method: "ListNotifiers".into(), arguments };
-        let frame = service_encode(&request, service_check_oa_service_frame, enc_oa_service_frame, decode_oa_service_frame).map_err(CallError::Refusal)?;
-        let reply = self.transport.exchange_frame(&frame).map_err(CallError::Transport)?;
+        let request = OAServiceFrame { version: 1, service: "abstraction.asks/notification-operator@1".into(), method: "ListNotifiers".into(), arguments, timeout_ms: None };
+        let reply = service_exchange_timed(&self.transport, request)?;
         let reply = service_decode(&reply, decode_oa_service_reply).map_err(CallError::Refusal)?;
         if reply.version != 1 {
             return Err(CallError::Dispatch("unknown_version"));
@@ -17934,6 +18868,58 @@ impl<T: FrameTransport> NotificationOperator for NotificationOperatorClient<T> {
         let result = service_decode(&reply.payload, decode_oa_notification_operator_list_notifiers_result).map_err(CallError::Refusal)?;
         Ok(result.value)
     }
+
+    fn observe(&self, cursor: ::std::string::String, wait_ms: i64) -> ::std::result::Result<NotificationChangePage, Self::Error> {
+        let args = OANotificationOperatorObserveArguments { cursor, wait_ms };
+        let arguments = service_encode(&args, service_check_oa_notification_operator_observe_arguments, enc_oa_notification_operator_observe_arguments, decode_oa_notification_operator_observe_arguments).map_err(CallError::Refusal)?;
+        let request = OAServiceFrame { version: 1, service: "abstraction.asks/notification-operator@1".into(), method: "Observe".into(), arguments, timeout_ms: None };
+        let reply = service_exchange_timed(&self.transport, request)?;
+        let reply = service_decode(&reply, decode_oa_service_reply).map_err(CallError::Refusal)?;
+        if reply.version != 1 {
+            return Err(CallError::Dispatch("unknown_version"));
+        }
+        if reply.service != "abstraction.asks/notification-operator@1" || reply.method != "Observe" {
+            return Err(CallError::Dispatch("mismatched_response"));
+        }
+        if !reply.ok {
+            let error = service_decode(&reply.payload, decode_oa_service_error).map_err(CallError::Refusal)?;
+            if error.code.is_empty() {
+                return Err(CallError::Dispatch("invalid_error"));
+            }
+            return Err(CallError::Service(ServiceError { code: error.code, message: error.message }));
+        }
+        let result = service_decode(&reply.payload, decode_oa_notification_operator_observe_result).map_err(CallError::Refusal)?;
+        Ok(result.value)
+    }
+}
+
+impl<T: FrameTransport> NotificationOperatorClient<T> {
+    pub fn observe_pages(&self, cursor: ::std::string::String, wait_ms: i64) -> impl ::std::iter::Iterator<Item=::std::result::Result<NotificationChangePage,CallError<T::Error>>> + '_ {
+        let mut cursor=cursor; let mut _observe_invalid=!(0..=30000).contains(&wait_ms); let mut _observe_closed=false;
+        ::std::iter::from_fn(move || {
+            if _observe_closed {return None;}
+            if _observe_invalid {_observe_invalid=false;_observe_closed=true;return Some(Err(CallError::Dispatch("invalid_request")));}
+            let _observe_result=self.observe(cursor.clone(),wait_ms);
+            if let Ok(ref _observe_page)=_observe_result {cursor=_observe_page.next.clone();}
+            Some(_observe_result)
+        })
+    }
+}
+
+/// A fresh key for the keyed methods of abstraction.asks/application@1, abstraction.asks/application@2, abstraction.asks/permission@1, abstraction.asks/notification@1: 32 base64url characters from 24 random bytes.
+/// Keep the key to retry the same request; a new operation needs a new key.
+pub fn new_idempotency_key() -> ::std::io::Result<String> {
+    let mut nonce = [0u8; 24];
+    ::abstraction_frame::random_bytes(&mut nonce)?;
+    const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+    let mut text = String::with_capacity(32);
+    for chunk in nonce.chunks(3) {
+        let v = (u32::from(chunk[0]) << 16) | (u32::from(chunk[1]) << 8) | u32::from(chunk[2]);
+        for shift in [18u32, 12, 6, 0] {
+            text.push(char::from(ALPHABET[((v >> shift) & 63) as usize]));
+        }
+    }
+    Ok(text)
 }
 
 type OAImported0 = abstraction_rights_api::PermissionSelection;
@@ -19042,6 +20028,120 @@ pub fn encode_question_content_document(v: &QuestionContent) -> ::std::result::R
 
 pub fn decode_question_content_document(data: &[u8]) -> ::std::result::Result<QuestionContent, Refusal> {
     let (v, n) = decode_question_content_at(data, 0, DEPTH_LIMIT)?;
+    let mut r = Reader { buf: data, pos: n, depth: 0, limit: DEPTH_LIMIT };
+    r.skip_ws();
+    if r.pos != data.len() {
+        return r.refuse("trailing_bytes");
+    }
+    Ok(v)
+}
+
+fn named_encode_occurrence_change(v: &OccurrenceChange, depth: i32) -> ::std::result::Result<::std::vec::Vec<u8>, Refusal> {
+    match ::std::panic::catch_unwind(::std::panic::AssertUnwindSafe(|| {
+        let mut out = ::std::vec::Vec::new();
+        enc_occurrence_change(&mut out, v, depth);
+        out
+    })) {
+        Ok(out) => Ok(out),
+        Err(p) => match p.downcast::<Refusal>() {
+            Ok(e) => Err(*e),
+            Err(p) => ::std::panic::resume_unwind(p),
+        },
+    }
+}
+
+fn decode_occurrence_change_at(data: &[u8], depth: i32, limit: i32) -> ::std::result::Result<(OccurrenceChange, usize), Refusal> {
+    let mut r = Reader { buf: data, pos: 0, depth, limit: if limit < DEPTH_LIMIT { limit } else { DEPTH_LIMIT } };
+    if depth < 0 || limit < 1 {
+        return r.refuse("depth_exceeded");
+    }
+    r.skip_ws();
+    let v = decode_occurrence_change(&mut r)?;
+    Ok((v, r.pos))
+}
+
+fn check_occurrence_change(v: &OccurrenceChange, depth: i32, limit: i32) -> ::std::result::Result<(), Refusal> {
+    if depth < 0 || limit < 1 {
+        return Err(Refusal { word: "depth_exceeded", offset: 0 });
+    }
+    let out = named_encode_occurrence_change(v, depth)?;
+    decode_occurrence_change_at(&out, depth, limit).map(|_| ())
+}
+
+fn encode_occurrence_change_at(v: &OccurrenceChange, depth: i32) -> ::std::result::Result<::std::vec::Vec<u8>, Refusal> {
+    if !(0..DEPTH_LIMIT).contains(&depth) {
+        return Err(Refusal { word: "depth_exceeded", offset: 0 });
+    }
+    let out = named_encode_occurrence_change(v, depth)?;
+    decode_occurrence_change_at(&out, depth, DEPTH_LIMIT)?;
+    Ok(out)
+}
+
+pub fn encode_occurrence_change_document(v: &OccurrenceChange) -> ::std::result::Result<::std::vec::Vec<u8>, Refusal> {
+    let mut out = encode_occurrence_change_at(v, 0)?;
+    out.push(b'\n');
+    Ok(out)
+}
+
+pub fn decode_occurrence_change_document(data: &[u8]) -> ::std::result::Result<OccurrenceChange, Refusal> {
+    let (v, n) = decode_occurrence_change_at(data, 0, DEPTH_LIMIT)?;
+    let mut r = Reader { buf: data, pos: n, depth: 0, limit: DEPTH_LIMIT };
+    r.skip_ws();
+    if r.pos != data.len() {
+        return r.refuse("trailing_bytes");
+    }
+    Ok(v)
+}
+
+fn named_encode_occurrence_change_page(v: &OccurrenceChangePage, depth: i32) -> ::std::result::Result<::std::vec::Vec<u8>, Refusal> {
+    match ::std::panic::catch_unwind(::std::panic::AssertUnwindSafe(|| {
+        let mut out = ::std::vec::Vec::new();
+        enc_occurrence_change_page(&mut out, v, depth);
+        out
+    })) {
+        Ok(out) => Ok(out),
+        Err(p) => match p.downcast::<Refusal>() {
+            Ok(e) => Err(*e),
+            Err(p) => ::std::panic::resume_unwind(p),
+        },
+    }
+}
+
+fn decode_occurrence_change_page_at(data: &[u8], depth: i32, limit: i32) -> ::std::result::Result<(OccurrenceChangePage, usize), Refusal> {
+    let mut r = Reader { buf: data, pos: 0, depth, limit: if limit < DEPTH_LIMIT { limit } else { DEPTH_LIMIT } };
+    if depth < 0 || limit < 1 {
+        return r.refuse("depth_exceeded");
+    }
+    r.skip_ws();
+    let v = decode_occurrence_change_page(&mut r)?;
+    Ok((v, r.pos))
+}
+
+fn check_occurrence_change_page(v: &OccurrenceChangePage, depth: i32, limit: i32) -> ::std::result::Result<(), Refusal> {
+    if depth < 0 || limit < 1 {
+        return Err(Refusal { word: "depth_exceeded", offset: 0 });
+    }
+    let out = named_encode_occurrence_change_page(v, depth)?;
+    decode_occurrence_change_page_at(&out, depth, limit).map(|_| ())
+}
+
+fn encode_occurrence_change_page_at(v: &OccurrenceChangePage, depth: i32) -> ::std::result::Result<::std::vec::Vec<u8>, Refusal> {
+    if !(0..DEPTH_LIMIT).contains(&depth) {
+        return Err(Refusal { word: "depth_exceeded", offset: 0 });
+    }
+    let out = named_encode_occurrence_change_page(v, depth)?;
+    decode_occurrence_change_page_at(&out, depth, DEPTH_LIMIT)?;
+    Ok(out)
+}
+
+pub fn encode_occurrence_change_page_document(v: &OccurrenceChangePage) -> ::std::result::Result<::std::vec::Vec<u8>, Refusal> {
+    let mut out = encode_occurrence_change_page_at(v, 0)?;
+    out.push(b'\n');
+    Ok(out)
+}
+
+pub fn decode_occurrence_change_page_document(data: &[u8]) -> ::std::result::Result<OccurrenceChangePage, Refusal> {
+    let (v, n) = decode_occurrence_change_page_at(data, 0, DEPTH_LIMIT)?;
     let mut r = Reader { buf: data, pos: n, depth: 0, limit: DEPTH_LIMIT };
     r.skip_ws();
     if r.pos != data.len() {
@@ -21045,6 +22145,63 @@ pub fn decode_notifier_page_document(data: &[u8]) -> ::std::result::Result<Notif
     Ok(v)
 }
 
+fn named_encode_notification_change_page(v: &NotificationChangePage, depth: i32) -> ::std::result::Result<::std::vec::Vec<u8>, Refusal> {
+    match ::std::panic::catch_unwind(::std::panic::AssertUnwindSafe(|| {
+        let mut out = ::std::vec::Vec::new();
+        enc_notification_change_page(&mut out, v, depth);
+        out
+    })) {
+        Ok(out) => Ok(out),
+        Err(p) => match p.downcast::<Refusal>() {
+            Ok(e) => Err(*e),
+            Err(p) => ::std::panic::resume_unwind(p),
+        },
+    }
+}
+
+fn decode_notification_change_page_at(data: &[u8], depth: i32, limit: i32) -> ::std::result::Result<(NotificationChangePage, usize), Refusal> {
+    let mut r = Reader { buf: data, pos: 0, depth, limit: if limit < DEPTH_LIMIT { limit } else { DEPTH_LIMIT } };
+    if depth < 0 || limit < 1 {
+        return r.refuse("depth_exceeded");
+    }
+    r.skip_ws();
+    let v = decode_notification_change_page(&mut r)?;
+    Ok((v, r.pos))
+}
+
+fn check_notification_change_page(v: &NotificationChangePage, depth: i32, limit: i32) -> ::std::result::Result<(), Refusal> {
+    if depth < 0 || limit < 1 {
+        return Err(Refusal { word: "depth_exceeded", offset: 0 });
+    }
+    let out = named_encode_notification_change_page(v, depth)?;
+    decode_notification_change_page_at(&out, depth, limit).map(|_| ())
+}
+
+fn encode_notification_change_page_at(v: &NotificationChangePage, depth: i32) -> ::std::result::Result<::std::vec::Vec<u8>, Refusal> {
+    if !(0..DEPTH_LIMIT).contains(&depth) {
+        return Err(Refusal { word: "depth_exceeded", offset: 0 });
+    }
+    let out = named_encode_notification_change_page(v, depth)?;
+    decode_notification_change_page_at(&out, depth, DEPTH_LIMIT)?;
+    Ok(out)
+}
+
+pub fn encode_notification_change_page_document(v: &NotificationChangePage) -> ::std::result::Result<::std::vec::Vec<u8>, Refusal> {
+    let mut out = encode_notification_change_page_at(v, 0)?;
+    out.push(b'\n');
+    Ok(out)
+}
+
+pub fn decode_notification_change_page_document(data: &[u8]) -> ::std::result::Result<NotificationChangePage, Refusal> {
+    let (v, n) = decode_notification_change_page_at(data, 0, DEPTH_LIMIT)?;
+    let mut r = Reader { buf: data, pos: n, depth: 0, limit: DEPTH_LIMIT };
+    r.skip_ws();
+    if r.pos != data.len() {
+        return r.refuse("trailing_bytes");
+    }
+    Ok(v)
+}
+
 /// Items generated crates that include this one, and conformance drivers,
 /// reach. Nothing here is API; it may change in any release.
 pub mod internal {
@@ -21262,6 +22419,30 @@ pub mod internal {
 
     pub fn encode_question_content_at(v: &super::QuestionContent, depth: i32) -> ::std::result::Result<::std::vec::Vec<u8>, super::Refusal> {
         super::encode_question_content_at(v, depth)
+    }
+
+    pub fn decode_occurrence_change_at(data: &[u8], depth: i32, limit: i32) -> ::std::result::Result<(super::OccurrenceChange, usize), super::Refusal> {
+        super::decode_occurrence_change_at(data, depth, limit)
+    }
+
+    pub fn check_occurrence_change(v: &super::OccurrenceChange, depth: i32, limit: i32) -> ::std::result::Result<(), super::Refusal> {
+        super::check_occurrence_change(v, depth, limit)
+    }
+
+    pub fn encode_occurrence_change_at(v: &super::OccurrenceChange, depth: i32) -> ::std::result::Result<::std::vec::Vec<u8>, super::Refusal> {
+        super::encode_occurrence_change_at(v, depth)
+    }
+
+    pub fn decode_occurrence_change_page_at(data: &[u8], depth: i32, limit: i32) -> ::std::result::Result<(super::OccurrenceChangePage, usize), super::Refusal> {
+        super::decode_occurrence_change_page_at(data, depth, limit)
+    }
+
+    pub fn check_occurrence_change_page(v: &super::OccurrenceChangePage, depth: i32, limit: i32) -> ::std::result::Result<(), super::Refusal> {
+        super::check_occurrence_change_page(v, depth, limit)
+    }
+
+    pub fn encode_occurrence_change_page_at(v: &super::OccurrenceChangePage, depth: i32) -> ::std::result::Result<::std::vec::Vec<u8>, super::Refusal> {
+        super::encode_occurrence_change_page_at(v, depth)
     }
 
     pub fn decode_request_ref_at(data: &[u8], depth: i32, limit: i32) -> ::std::result::Result<(super::RequestRef, usize), super::Refusal> {
@@ -21682,5 +22863,17 @@ pub mod internal {
 
     pub fn encode_notifier_page_at(v: &super::NotifierPage, depth: i32) -> ::std::result::Result<::std::vec::Vec<u8>, super::Refusal> {
         super::encode_notifier_page_at(v, depth)
+    }
+
+    pub fn decode_notification_change_page_at(data: &[u8], depth: i32, limit: i32) -> ::std::result::Result<(super::NotificationChangePage, usize), super::Refusal> {
+        super::decode_notification_change_page_at(data, depth, limit)
+    }
+
+    pub fn check_notification_change_page(v: &super::NotificationChangePage, depth: i32, limit: i32) -> ::std::result::Result<(), super::Refusal> {
+        super::check_notification_change_page(v, depth, limit)
+    }
+
+    pub fn encode_notification_change_page_at(v: &super::NotificationChangePage, depth: i32) -> ::std::result::Result<::std::vec::Vec<u8>, super::Refusal> {
+        super::encode_notification_change_page_at(v, depth)
     }
 }

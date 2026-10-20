@@ -11,6 +11,7 @@ import (
 	asks "github.com/openabstractions/abstraction-asks/go"
 	wire "github.com/openabstractions/abstraction-asks/go/abstraction/asks/presenter"
 	identity "github.com/openabstractions/abstraction-identity"
+	watch "github.com/openabstractions/abstraction-watch/go"
 )
 
 // PresentationSession derives the interactive session from a retained native peer.
@@ -215,3 +216,65 @@ func (r *presenterReceiver) Start(token string) (wire.Lease, error) {
 	}
 	return wire.Lease{Outcome: wire.LeaseOutcomeHeld}, nil
 }
+
+// ObserveLease waits while another lease holds this session's presentation
+// slot (presenter@1). It holds and changes nothing.
+func (r *presenterReceiver) ObserveLease(lease, cursor string, waitMS int64) (wire.LeaseObservation, error) {
+	refuse := func(outcome wire.LeaseOutcome) (wire.LeaseObservation, error) {
+		return wire.LeaseObservation{Outcome: outcome}, nil
+	}
+	if len(lease) > 128 || lease != "" && !asks.ValidRequestKey(lease) || !asks.ValidPresentationCursor(cursor) || waitMS < 0 || waitMS > 30000 {
+		return refuse(wire.LeaseOutcomeInvalid)
+	}
+	binding, outcome := r.bind()
+	if outcome != wire.LeaseOutcomeHeld {
+		return refuse(outcome)
+	}
+	binding.pin.Close()
+	var slot asks.PresentationSlot
+	answered, err := r.host.book.ChangeGate().Wait(r.ctx, time.Duration(waitMS)*time.Millisecond, watch.Probe{
+		Read: func() (bool, error) {
+			var e error
+			slot, e = r.host.book.ReadPresentationSlot(binding.session, lease)
+			return e == nil && (!slot.Held || slot.Stale || !asks.SamePresentationCursor(cursor, slot)), e
+		},
+		Recheck: func() error {
+			fresh, outcome := r.bind()
+			if outcome != wire.LeaseOutcomeHeld {
+				return recheckRefusal{leaseRefusal(outcome)}
+			}
+			fresh.pin.Close()
+			if fresh.session != binding.session {
+				return recheckRefusal{leaseRefusal(wire.LeaseOutcomeForbidden)}
+			}
+			return nil
+		},
+		Deadline: func() time.Time { return slot.Expires },
+	})
+	var refused recheckRefusal
+	switch {
+	case errors.As(err, &refused):
+		var lr leaseRefusal
+		if errors.As(refused.error, &lr) {
+			return refuse(wire.LeaseOutcome(lr))
+		}
+		return refuse(wire.LeaseOutcomeUnavailable)
+	case err != nil && r.ctx.Err() != nil:
+		return wire.LeaseObservation{}, err
+	case err != nil || answered == watch.Busy || answered == watch.Failed:
+		return refuse(wire.LeaseOutcomeUnavailable)
+	}
+	result := wire.LeaseObservation{Outcome: wire.LeaseOutcomeBusy, Next: slot.Cursor}
+	switch {
+	case slot.Stale:
+		result.Outcome = wire.LeaseOutcomeStale
+	case !slot.Held:
+		result.Outcome = wire.LeaseOutcomeReleased
+	}
+	return result, nil
+}
+
+// leaseRefusal carries a binding refusal through a wait's recheck.
+type leaseRefusal wire.LeaseOutcome
+
+func (l leaseRefusal) Error() string { return "asks: presenter " + wire.LeaseOutcome(l).String() }

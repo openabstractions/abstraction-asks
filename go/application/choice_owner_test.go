@@ -56,7 +56,7 @@ func liveOwnChoices(t *testing.T, b *asks.Book, policy AskPolicy, trace bool) (*
 			t.Error("own choice host did not drain")
 		}
 	})
-	return h, client.NewChoice(endpoint), endpoint, entered
+	return h, client.NewChoiceWithTransport(listen.FrameClient{Endpoint: endpoint}), endpoint, entered
 }
 
 func TestOrdinaryCallerOwnAnswerWithoutOperatorAndRevokedAdmission(t *testing.T) {
@@ -83,7 +83,7 @@ func TestOrdinaryCallerOwnAnswerWithoutOperatorAndRevokedAdmission(t *testing.T)
 	if pending, err := c.AskContext(ctx, closeQ); err != nil || pending.Outcome != wire.ChoiceOutcomePending {
 		t.Fatal(pending, err)
 	}
-	if denied, err := client.NewOperator(endpoint).AnswerChoiceContext(ctx, pending.ID, "keep"); err != nil || denied.Outcome != wire.ChoiceDecisionOutcomeForbidden {
+	if denied, err := client.NewOperatorWithTransport(listen.FrameClient{Endpoint: endpoint}).AnswerChoiceContext(ctx, pending.ID, "keep"); err != nil || denied.Outcome != wire.ChoiceDecisionOutcomeForbidden {
 		t.Fatal("operator authority unexpectedly admitted", denied, err)
 	}
 	revoked.Store(true)
@@ -184,7 +184,7 @@ func TestOrdinaryOwnCallerProcess(t *testing.T) {
 	if err != nil || json.Unmarshal(data, &q) != nil {
 		t.Fatal("invalid child fixture", err)
 	}
-	c := client.NewChoice(endpoint)
+	c := client.NewChoiceWithTransport(listen.FrameClient{Endpoint: endpoint})
 	ctx := context.Background()
 	for _, submit := range []func() (wire.ChoiceDecision, error){
 		func() (wire.ChoiceDecision, error) { return c.AnswerContext(ctx, q.RequestRef, "keep") },
@@ -203,7 +203,7 @@ func TestOrdinaryOwnCallerProcess(t *testing.T) {
 			t.Fatal("ID or absence disclosed a record", result, err)
 		}
 	}
-	if denied, err := client.NewOperator(endpoint).AnswerChoiceContext(ctx, id, "keep"); err != nil || denied.Outcome != wire.ChoiceDecisionOutcomeForbidden || denied.Record != nil {
+	if denied, err := client.NewOperatorWithTransport(listen.FrameClient{Endpoint: endpoint}).AnswerChoiceContext(ctx, id, "keep"); err != nil || denied.Outcome != wire.ChoiceDecisionOutcomeForbidden || denied.Record != nil {
 		t.Fatal("ordinary ownership gained operator authority", denied, err)
 	}
 	own, err := c.AskContext(ctx, q)

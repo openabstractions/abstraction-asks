@@ -80,7 +80,7 @@ func TestApplicationDisconnectReleasesSlotPreservesAdmission(t *testing.T) {
 			t.Error("host did not drain")
 		}
 	}()
-	c := client.New(endpoint)
+	c := client.NewWithTransport(listen.FrameClient{Endpoint: endpoint})
 	admitted, e := c.AskContext(context.Background(), question())
 	if e != nil || admitted.Outcome != client.ObservationOutcomePending {
 		t.Fatal(admitted, e)
@@ -102,10 +102,7 @@ func TestApplicationDisconnectReleasesSlotPreservesAdmission(t *testing.T) {
 		}
 	}
 	waitEmpty()
-	c, e = c.WithTimeout(35 * time.Second)
-	if e != nil {
-		t.Fatal(e)
-	}
+	c = client.NewWithTransport(listen.FrameClient{Endpoint: endpoint, Timeout: 35 * time.Second})
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	done := make(chan error, 1)

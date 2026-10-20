@@ -16,7 +16,6 @@ var (
 )
 
 const maxSlot = 200
-const projectEditQuestionKey = "opencode.project.edit"
 
 func validQuestionSlot(value string) bool {
 	return utf8.ValidString(value) && utf8.RuneCountInString(value) <= maxSlot && strings.IndexFunc(value, unicode.IsControl) < 0
@@ -45,6 +44,21 @@ type Question struct {
 }
 
 var Never = Option{Name: "never", Kept: true}
+
+// retiredQuestions carry answers kept by the previous release for one
+// release (ruling 44.18 of 2026-11-24). An app's project ask folded into the
+// box folder question; a person's kept "never" for a folder refuses that
+// folder to the app's boxes. The key's first element names the app. Remove
+// each row one release after it retires, with a Book repair that drops the
+// records it reads. A retained record keeps its own text; Text here only
+// declares the slots.
+var retiredQuestions = []retiredQuestion{{
+	Question: Question{Key: "opencode.project.edit",
+		Text:    "{asker} asked to change files in {folder}. Request {code} expires {until}.",
+		About:   "folder",
+		Options: []Option{{Name: "once", Yes: true}, {Name: "refuse"}}},
+	ReplacedBy: BoxFolderChangeKey,
+}}
 
 var Questions = []Question{
 	{Key: ProgramReviewKey, Text: "Review updated programs (native presentation from retained image facts).", About: "occurrence", Options: []Option{{Name: "keep", Yes: true}, {Name: "not_now"}, {Name: "repair"}}, Closed: true, RuntimeBound: true},
@@ -82,12 +96,22 @@ var Questions = []Question{
 	{Key: "rights.register",
 		Text:    "{asker} wants to: {rights}",
 		Options: []Option{{Name: "allow", Yes: true}, {Name: "refuse"}}},
-	// The uncontained OpenCode session owner binds this one-time answer to
-	// its exact folder identity and applies the OS effect. No OA rule is made.
-	{Key: projectEditQuestionKey,
-		Text:    "OpenCode requests permission to read, run, create, edit and delete files throughout {folder}, including its subfolders, until this sandbox session exits. Request {code} expires {until}.",
-		About:   "folder",
-		Options: []Option{{Name: "once", Yes: true}, {Name: "refuse"}}},
+	// A box asks this for itself when the app inside wants one more folder,
+	// and OA's launcher asks it about a box it runs for a 0.8.x plugin (box
+	// admission ruling of 2026-11-23, §4; ruling 2026-12-05 batch 2, 7(b)).
+	// The runtime names the box's app and folder and pins the folder's file
+	// identity. Only the person answers it (ASK-B1). On Allow the runtime
+	// gives the folder to the asking box alone, and the box keeps it until
+	// the person removes it (sandboxing ruling O4); Don't allow gives
+	// nothing. The Book keeps no Allow: a folder the person removed is asked
+	// about again. The pinned identity lives in the runtime, so a pending
+	// question is withdrawn when the runtime starts.
+	{Key: BoxFolderChangeKey,
+		Text:         "{asker} asks to let {box} change files in {folder}",
+		About:        "folder",
+		Options:      []Option{{Name: "allow", Yes: true}, {Name: "refuse"}},
+		Closed:       true,
+		RuntimeBound: true},
 	{Key: "download.reach",
 		Text:    "{asker} wants to fetch from {host}",
 		About:   "host",
@@ -125,6 +149,29 @@ var Questions = []Question{
 	// restarted runtime withdraws it while pending.
 	{Key: RightsChangeKey,
 		Text:         "Let {requester} {change}? Program {program}. Action {action}. Resource {resource}. Request {code} expires {until}.",
+		About:        "code",
+		Options:      []Option{{Name: "allow", Yes: true}, {Name: "not_now"}},
+		Closed:       true,
+		RuntimeBound: true},
+	// The runtime admits this question as itself when an agent whose turn a
+	// peer's message started asks for full use of its tools in that one
+	// conversation (S5 ruling, decisions/RULING-2026-11-22-S5-reply-only.md).
+	// Only the person answers it: no responder lists it, and the runtime
+	// counts only an operator Allow from the Panel window or its presenter.
+	// The answer lives in the runtime's memory for 24 hours, so a restarted
+	// runtime withdraws it while pending. It writes no Rights rule.
+	// The runtime admits this question as itself before it declares a
+	// Catalog engine package whose publisher is not OpenAbstractions
+	// (ruling 46.4; batch-2 ruling 4.1). Only the person answers it. Install
+	// applies the declaration; it writes no Rights rule of its own.
+	{Key: EngineInstallKey,
+		Text:         "Install the {engine} engine from {publisher}? Request {code} expires {until}.",
+		About:        "code",
+		Options:      []Option{{Name: "install", Yes: true}, {Name: "not_now"}},
+		Closed:       true,
+		RuntimeBound: true},
+	{Key: MessagesFullToolsKey,
+		Text:         "Let {sender}'s messages (chat '{senderchat}') use all of {receiver}'s tools in this conversation (chat '{receiverchat}')? Request {code} expires {until}.",
 		About:        "code",
 		Options:      []Option{{Name: "allow", Yes: true}, {Name: "not_now"}},
 		Closed:       true,
@@ -208,6 +255,14 @@ const PairingKey = "runtime.machine.pair"
 // change an operator program requested (rights RIGHTS-O17).
 const RightsChangeKey = "rights.change"
 
+// MessagesFullToolsKey is the runtime's person-only question that lets one
+// sender's messages use all of an agent's tools in one conversation (S5).
+const MessagesFullToolsKey = "messages.full_tools"
+
+// EngineInstallKey is the runtime's person-only question before a
+// third-party engine package is installed (ruling 46.4).
+const EngineInstallKey = "engine.install"
+
 // ApplicationCommandOnceKey is admitted only by the native command enforcer.
 // Ordinary/responding applications cannot answer it; it deliberately stays
 // outside FirstUseKey's persistent permission shape.
@@ -217,7 +272,7 @@ const ApplicationCommandOnceKey = "application.command.once"
 // first-use, typed permission and system-access questions and its question
 // about a self-registered app (ASK-R2, ASK-S1, ASK-R11).
 func RuntimeOnlyKey(key string) bool {
-	return key == ProgramReviewKey || key == SetupModelsKey || key == FirstUseKey || key == TypedPermissionKey || key == SystemSecurityLogKey || key == SelfRegisteredKey || key == AgentEnrollmentKey || key == AgentUpdateKey || key == PairingKey || key == ApplicationCommandOnceKey || key == RightsChangeKey
+	return key == ProgramReviewKey || key == SetupModelsKey || key == FirstUseKey || key == TypedPermissionKey || key == SystemSecurityLogKey || key == SelfRegisteredKey || key == AgentEnrollmentKey || key == AgentUpdateKey || key == PairingKey || key == ApplicationCommandOnceKey || key == RightsChangeKey || key == MessagesFullToolsKey || key == EngineInstallKey
 }
 
 // FirstUse reads the program, action and resource of a first-use question from
@@ -248,6 +303,9 @@ func Find(key string) (Question, bool) {
 		if q.Key == key {
 			return q, true
 		}
+	}
+	if r, ok := findRetired(key); ok {
+		return r.Question, true
 	}
 	return Question{}, false
 }

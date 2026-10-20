@@ -33,12 +33,11 @@ type setupRenderPictures struct {
 }
 
 // SetupRequestSentence names the requesting app in the question about setting
-// up a coding model or, for image use, pictures (architect ruling 2026-11-10,
-// row 13). For video use it says the app asks to set up video with sound on
-// this computer (architect ruling 2026-11-11, Setup use video).
+// up a coding model, pictures or video with sound (architect rulings
+// 2026-11-10, row 13, and 2026-11-22, popup-style-and-asks).
 func SetupRequestSentence(app, use string) string {
 	if use == "video" {
-		return app + " asks to set up video with sound on this computer."
+		return "Set up video with sound for " + app + "?"
 	}
 	what := "a coding model"
 	if use == "image" {
@@ -111,6 +110,25 @@ func SetupPresentationForFacts(facts SetupQuestionFacts) (SetupPresentation, err
 	if facts.Requester != "" {
 		q.Title = SetupRequestSentence(facts.Requester, facts.RequestUse)
 	}
+	if len(facts.Targets) == 0 {
+		switch {
+		case pick != nil && pictures != nil:
+			q.Title = "Set up the account's default chat and picture models?"
+		case pictures != nil:
+			q.Title = "Set up the account's default picture model?"
+		default:
+			q.Title = "Set up the account's default chat model?"
+		}
+		if facts.Requester != "" {
+			lead := facts.Requester + " asked for this setup. "
+			// The Set up answer to a code request lets the requester chat
+			// with the model (ruling 2026-12-05 batch 2, item 6).
+			if facts.RequestUse == "code" && pick != nil {
+				lead += facts.Requester + " can use this model. "
+			}
+			q.Details = lead + q.Details
+		}
+	}
 	return q, nil
 }
 
@@ -135,6 +153,15 @@ func renderSetupQuestion(code []setupRenderApp, pick *setupRenderPick, plan setu
 	var lines, details []string
 	if pick != nil {
 		switch {
+		case len(code) == 0:
+			if pick.Served || pick.Hosted {
+				details = append(details, setupServedDetails(who, false, *pick, nil))
+			} else {
+				details = append(details, setupChatDetails(who, false, *pick, plan, nil))
+				if pick.Local == nil {
+					download, peak = plan.DownloadBytes, plan.PeakBytes
+				}
+			}
 		case pick.Served || pick.Hosted:
 			lines = append(lines, fmt.Sprintf("%s %s %s, which this computer already runs.", who, gets, pick.Title))
 			details = append(details, setupServedDetails(who, len(code) > 1, *pick, chat))
@@ -149,8 +176,12 @@ func renderSetupQuestion(code []setupRenderApp, pick *setupRenderPick, plan setu
 	}
 	elevation := false
 	if pictures != nil {
-		titles = append(titles, pictures.app.Title)
-		lines = append(lines, pictures.app.Title+" gets pictures on this computer.")
+		if pictures.app.Title != "" {
+			titles = append(titles, pictures.app.Title)
+			lines = append(lines, pictures.app.Title+" gets pictures on this computer.")
+		} else {
+			lines = append(lines, pictures.offer.Title+" becomes the default picture model on this account.")
+		}
 		if !pictures.offer.Configured {
 			download, peak = download+pictures.plan.DownloadBytes, peak+pictures.plan.PeakBytes
 		}
@@ -177,10 +208,14 @@ func renderSetupQuestion(code []setupRenderApp, pick *setupRenderPick, plan setu
 }
 
 func setupChatDetails(who string, many bool, pick setupRenderPick, plan setupRenderPlan, chat []setupRenderChat) string {
-	if pick.Local != nil {
-		return fmt.Sprintf("Licence: %s. Source: %s. OpenAbstractions uses the copy already on this computer, which has the reviewed file's size and SHA-256, where it lies. It runs the model with its local engine and makes it the default chat model for apps on this account. %s", pick.License, plan.Source, setupChatUse(who, many, chat))
+	use := " " + setupChatUse(who, many, chat)
+	if who == "" {
+		use = ""
 	}
-	text := fmt.Sprintf("Licence: %s. Source: %s. OpenAbstractions downloads the model, runs it with its local engine and makes it the default chat model for apps on this account. %s", pick.License, plan.Source, setupChatUse(who, many, chat))
+	if pick.Local != nil {
+		return fmt.Sprintf("Licence: %s. Source: %s. OpenAbstractions uses the copy already on this computer, which has the reviewed file's size and SHA-256, where it lies. It runs the model with its local engine and makes it the default chat model for apps on this account.%s", pick.License, plan.Source, use)
+	}
+	text := fmt.Sprintf("Licence: %s. Source: %s. OpenAbstractions downloads the model, runs it with its local engine and makes it the default chat model for apps on this account.%s", pick.License, plan.Source, use)
 	if pick.Untrusted {
 		text += " Other accounts can change the copy here. OpenAbstractions downloads its own."
 	}
@@ -263,6 +298,9 @@ func SetupGigabytes(n int64) string {
 func setupVideoPresentation(app string, v SetupVideoFact) SetupPresentation {
 	q := SetupPresentation{Title: SetupRequestSentence(app, "video")}
 	q.Instruction = fmt.Sprintf("%s: about %s to download; %s free needed.", v.Title, SetupGigabytes(v.DownloadBytes), SetupGigabytes(v.PeakBytes))
+	if v.DownloadBytes == 0 && v.PeakBytes == 0 {
+		q.Instruction = v.Title + " is ready on this computer. Nothing to download."
+	}
 	sources := make([]string, 0, len(v.Sources))
 	for _, source := range v.Sources {
 		sources = append(sources, fmt.Sprintf("%s at revision %s", source.Repository, source.Revision[:7]))
@@ -272,6 +310,7 @@ func setupVideoPresentation(app string, v SetupVideoFact) SetupPresentation {
 		licence = fmt.Sprintf("Licence: %s (%s).", v.License, v.LicenseURL)
 	}
 	details := []string{
+		fmt.Sprintf("Choosing Set up makes %s the default video model on this account.", v.Title),
 		licence,
 		fmt.Sprintf("Sources on Hugging Face: %s.", setupJoinWords(sources, "and")),
 		fmt.Sprintf("Making a video needs about %s of memory.", SetupGigabytes(v.MemoryBytes)),

@@ -87,7 +87,7 @@ func TestResponderPreparationOnceBeforeBookAcrossAllMethods(t *testing.T) {
 			t.Error(err)
 		}
 	})
-	c := client.NewResponder(endpoint)
+	c := client.NewResponderWithTransport(listen.FrameClient{Endpoint: endpoint})
 	parent := t.Context()
 	if got, err := c.ListAnswerableContext(parent, "", 16); err != nil || got.Outcome != wire.OperatorPageOutcomePage {
 		t.Fatal(got, err)
@@ -97,7 +97,7 @@ func TestResponderPreparationOnceBeforeBookAcrossAllMethods(t *testing.T) {
 			t.Fatal(got, err)
 		}
 	}
-	shared, err := client.NewChoice(endpoint).ShareContext(parent, outputChoice("prepared-choice"), []string{"keep"})
+	shared, err := client.NewChoiceWithTransport(listen.FrameClient{Endpoint: endpoint}).ShareContext(parent, outputChoice("prepared-choice"), []string{"keep"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -183,7 +183,7 @@ func TestResponderTypedProjectionListAnswerAndArchivalText(t *testing.T) {
 			t.Error("host not joined")
 		}
 	})
-	client := client.NewResponder(endpoint)
+	client := client.NewResponderWithTransport(listen.FrameClient{Endpoint: endpoint})
 	page, err := client.ListAnswerableContext(t.Context(), "", 16)
 	if err != nil || len(page.Records) != 1 {
 		t.Fatal(page, err)
@@ -254,7 +254,7 @@ func TestResponderPartialAnswerAndReplayNeverReapply(t *testing.T) {
 			t.Error("responder host did not drain")
 		}
 	})
-	responder := client.NewResponder(endpoint)
+	responder := client.NewResponderWithTransport(listen.FrameClient{Endpoint: endpoint})
 	page, err := responder.ListAnswerableContext(context.Background(), "", 16)
 	if err != nil || len(page.Records) != 1 || page.Records[0].ID != first.ID || len(page.Records[0].Options) != 1 {
 		t.Fatalf("filtered page %+v %v", page, err)
@@ -297,6 +297,9 @@ func TestResponderPartialAnswerAndReplayNeverReapply(t *testing.T) {
 	notifications, _, err := b.NotificationHistory()
 	if err != nil || len(notifications) != 1 || notifications[0].State != wire.NotificationStatePosted || notifications[0].Request.Title != "Answered for you" {
 		t.Fatalf("recorded answer needs one service notification after reply replay: %+v %v", notifications, err)
+	}
+	if body := notifications[0].Request.Body; body != "The assistant answered a question for you. Review it in the OpenAbstractions Panel, Activity." {
+		t.Fatalf("answer notice changed the recorded outcome or destination: %q", body)
 	}
 	human, _, err := b.AskApplication("runtime-only", "runtime", "human", asks.FirstUseKey,
 		map[string]string{"program": filepath.Join(t.TempDir(), "human-target.exe"), "action": "abstraction.model/lookup", "resource": "hf"}, listen.Seen{})

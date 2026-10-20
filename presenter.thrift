@@ -52,6 +52,11 @@ struct HoldNotice {
  5: optional i64 expires_ms(omit="zero")
 }(unknown_fields="refuse")
 
+struct LeaseObservation {
+ 1: required LeaseOutcome outcome
+ 2: required string next(length="..128")
+}(unknown_fields="refuse",doc="Released means this session's presentation slot is free, so a Claim may hold it. Busy means another lease still holds it when the wait ends. Stale means the named occurrence is no longer pending. next is the slot's change cursor for the next call. Forbidden, unavailable and invalid carry an empty next.")
+
 service Presenter {
  HoldNotice ReadHoldNotice()(readonly="true",remote="local")
  Lease AckHoldNotice(1:string token(length="32..32"))(idempotent="true",remote="local")
@@ -60,4 +65,5 @@ service Presenter {
  Lease BeginProviderCompletion(1:string token(length="96..96"))(idempotent="false",remote="local")
  Lease Renew(1:string token(length="96..96"))(idempotent="false",remote="local")
  Lease Release(1:string token(length="96..96"),2:bool shown)(idempotent="false",remote="local")
+ LeaseObservation ObserveLease(1:string lease(length="..128"),2:string cursor(length="..128"),3:i64 wait_ms(range="0..30000"))(readonly="true",remote="local",observe="cursor",doc="Wait at most wait_ms while another lease holds this session's presentation slot. lease names the occurrence the caller will claim, or is empty for any. Return released at once when the slot is free, and stale when the named occurrence is no longer pending. The slot's expiry ends a wait. A cursor that is behind the slot's changes returns its state at once. Waiting holds and changes nothing. An earlier presenter@1 service answers unknown_method.")
 }(wire_name="abstraction.asks/presenter@1",doc="Local operator presentation lease. Native account, process and interactive session evidence bind every call. A lease conveys no answer authority.")
