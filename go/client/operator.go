@@ -6,14 +6,12 @@ import (
 	"errors"
 	wire "github.com/openabstractions/abstraction-asks/go/abstraction/asks/api"
 	presenter "github.com/openabstractions/abstraction-asks/go/abstraction/asks/presenter"
-	"github.com/openabstractions/abstraction-asks/go/catalogue"
+	"github.com/openabstractions/abstraction-asks/go/internal/questionread"
 	"github.com/openabstractions/abstraction-asks/go/typedpermission"
 	identity "github.com/openabstractions/abstraction-identity"
 	"github.com/openabstractions/abstraction-identity/listen"
 	"log/slog"
-	"strings"
 	"time"
-	"unicode"
 	"unicode/utf8"
 )
 
@@ -155,20 +153,6 @@ func (c *Operator) ReadAttributedQuestionContext(ctx context.Context, id string)
 	return result, nil
 }
 
-func validateQuestionRead(result wire.OperatorQuestion, id string) error {
-	found := result.Outcome == wire.OperatorQuestionOutcomeFound
-	program := result.ProgramDescription != "" || result.ProgramOriginalName != ""
-	if found != (result.Record != nil) || !found && (result.Publisher != "" || result.PublisherTrusted || result.AnsweredBy != nil || program) ||
-		program && !result.PublisherTrusted ||
-		found && result.Record.Option == "" && result.AnsweredBy != nil || result.AnsweredBy != nil && !result.AnsweredBy.Known() {
-		return errors.New("asks: malformed question read")
-	}
-	if r := result.Record; r != nil && (!validOperatorRecord(*r) || r.ID != id) {
-		return errors.New("asks: mismatched question read")
-	}
-	return nil
-}
-
 func validateDetails(result wire.QuestionDetails, id string) error {
 	return typedpermission.CheckQuestionDetails(result, id, nativePermissionValidators())
 }
@@ -200,37 +184,6 @@ func (c *Operator) ReadQuestionAskerContext(ctx context.Context, id string) (wir
 // came with: a clean absolute path whose display name is the record's asker.
 func validateAskerProgram(details wire.QuestionDetails, program string) error {
 	return typedpermission.CheckAskerProgram(details, program, nativePermissionValidators())
-}
-
-func operatorWord(s string) bool {
-	return len(s) > 0 && len(s) <= 128 && utf8.ValidString(s) && strings.IndexFunc(s, unicode.IsControl) < 0
-}
-
-// retainedFactsQuestion reports a question whose record carries no text: its
-// readers build the sentence from the facts the service retained with it.
-func retainedFactsQuestion(key string) bool {
-	return key == catalogue.ProgramReviewKey || key == catalogue.SetupModelsKey
-}
-
-func validOperatorRecord(r wire.RecordMetadata) bool {
-	if !operatorWord(r.ID) || r.Asker == "" || r.Key == "" || r.Text == "" && !retainedFactsQuestion(r.Key) || len(r.Options) == 0 {
-		return false
-	}
-	if _, err := time.Parse(time.RFC3339Nano, r.Asked); err != nil {
-		return false
-	}
-	if r.Option == "" {
-		return r.Answered == "" && !r.Yes && !r.Kept
-	}
-	if _, err := time.Parse(time.RFC3339Nano, r.Answered); err != nil {
-		return false
-	}
-	for _, option := range r.Options {
-		if r.Option == option {
-			return true
-		}
-	}
-	return false
 }
 
 type (
@@ -317,4 +270,12 @@ func (c *Operator) ObserveLeaseContext(ctx context.Context, lease, cursor string
 		return LeaseObservation{}, errors.New("asks: invalid lease observation")
 	}
 	return presenter.NewPresenterClient(c.transport.WithWait(time.Duration(waitMS)*time.Millisecond).WithContext(ctx)).ObserveLease(lease, cursor, waitMS)
+}
+
+func operatorWord(s string) bool { return questionread.Word(s) }
+
+func validOperatorRecord(r wire.RecordMetadata) bool { return questionread.ValidRecord(r) }
+
+func validateQuestionRead(result wire.OperatorQuestion, id string) error {
+	return questionread.CheckQuestion(result, id)
 }

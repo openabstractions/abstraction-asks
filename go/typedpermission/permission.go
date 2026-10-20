@@ -8,11 +8,11 @@ import (
 	"errors"
 	"fmt"
 	wire "github.com/openabstractions/abstraction-asks/go/abstraction/asks/api"
+	"github.com/openabstractions/abstraction-asks/go/internal/questionread"
 	rightswire "github.com/openabstractions/abstraction-rights/go/abstraction/rights/api"
 	"github.com/openabstractions/abstraction-storage/go/digest"
 	"slices"
 	"strings"
-	"time"
 	"unicode"
 	"unicode/utf8"
 )
@@ -133,45 +133,6 @@ func generatedCopy[T any](v *T, encode func(*T) []byte, decode func([]byte) (*T,
 	return decode(encode(v))
 }
 
-func operatorWord(s string) bool {
-	return len(s) > 0 && len(s) <= 128 && utf8.ValidString(s) && strings.IndexFunc(s, unicode.IsControl) < 0
-}
-
-func validOperatorRecord(r wire.RecordMetadata) bool {
-	if !operatorWord(r.ID) || r.Asker == "" || r.Key == "" || r.Text == "" || len(r.Options) == 0 {
-		return false
-	}
-	if _, err := time.Parse(time.RFC3339Nano, r.Asked); err != nil {
-		return false
-	}
-	if r.Option == "" {
-		return r.Answered == "" && !r.Yes && !r.Kept
-	}
-	if _, err := time.Parse(time.RFC3339Nano, r.Answered); err != nil {
-		return false
-	}
-	for _, option := range r.Options {
-		if r.Option == option {
-			return true
-		}
-	}
-	return false
-}
-
-func validateQuestionRead(result wire.OperatorQuestion, id string) error {
-	found := result.Outcome == wire.OperatorQuestionOutcomeFound
-	program := result.ProgramDescription != "" || result.ProgramOriginalName != ""
-	if found != (result.Record != nil) || !found && (result.Publisher != "" || result.PublisherTrusted || result.AnsweredBy != nil || program) ||
-		program && !result.PublisherTrusted ||
-		found && result.Record.Option == "" && result.AnsweredBy != nil || result.AnsweredBy != nil && !result.AnsweredBy.Known() {
-		return errors.New("asks: malformed question read")
-	}
-	if r := result.Record; r != nil && (!validOperatorRecord(*r) || r.ID != id) {
-		return errors.New("asks: mismatched question read")
-	}
-	return nil
-}
-
 func CheckDetails(v wire.TypedPermissionDetails, account, id string, validators Validators) (wire.TypedPermissionDetails, error) {
 	if validators.RemoteProgram == nil || validators.NativeProgram == nil {
 		return wire.TypedPermissionDetails{}, errors.New("asks: missing native permission validator")
@@ -254,4 +215,12 @@ func ReadPermissionDetailsContext(ctx context.Context, r PermissionDetailsReader
 }
 func permissionString(s string, max int) bool {
 	return s != "" && len(s) <= max && utf8.ValidString(s) && strings.IndexFunc(s, unicode.IsControl) < 0
+}
+
+func operatorWord(s string) bool { return questionread.Word(s) }
+
+func validOperatorRecord(r wire.RecordMetadata) bool { return questionread.ValidRecord(r) }
+
+func validateQuestionRead(result wire.OperatorQuestion, id string) error {
+	return questionread.CheckQuestion(result, id)
 }
