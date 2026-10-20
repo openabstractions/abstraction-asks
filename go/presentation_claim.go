@@ -126,6 +126,7 @@ func (b *Book) ClaimPresentation(session PresentationSession, exact ...string) (
 	}
 	b.presentationClaims[session] = claim
 	b.presentationChanged(session)
+	b.logPopupShown(*selected, PresenterNative, now)
 	return claim, nil
 }
 
@@ -161,7 +162,11 @@ func (b *Book) ReleasePresentation(session PresentationSession, token string, sh
 		delete(b.presentationClaims, session)
 		b.presentationChanged(session)
 		if shown {
-
+			if f, err := b.readApplication(); err == nil {
+				if i := f.index(current.ID); i >= 0 && f.Asks[i].Pending() {
+					b.logPopupResolved(*f.Asks[i], "dismissed", b.clock())
+				}
+			}
 			if b.presentationSeen == nil {
 				b.presentationSeen = make(map[PresentationSession]map[string]bool)
 			}

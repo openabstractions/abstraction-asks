@@ -82,6 +82,13 @@ var Questions = []Question{
 		Closed:  true},
 	// Owner-approved directional copy. The runtime binds these display slots
 	// to its exact frozen agreement; the answer alone grants nothing.
+	// The pairing's own approval is the answer for pairings made since this
+	// line joined the pairing question; an older pairing asks once.
+	{Key: PairedRunModelsKey,
+		Text:    "Run models on {machine} too?",
+		About:   "machine",
+		Options: []Option{{Name: "allow", Yes: true}, {Name: "refuse"}},
+		Closed:  true},
 	{Key: PairingKey,
 		Text:         "Pair these computers? Check that both computers show {check}. This computer allows: {given} {givenmore} The other computer allows: {received} {receivedmore} Permissions stay until removed in the Panel. {givenreplacement} {receivedreplacement} Each computer approves separately. Details: Verified peer key {peer}. Local binding {binding}. This computer's source: {givensource}. The other computer's source: {receivedsource}. Request {code} expires {until}.",
 		About:        "code",
@@ -250,6 +257,11 @@ const SystemSecurityLogKey = "system.securitylog.read"
 // Its answer alone grants nothing; the runtime correlates its native answer,
 // transport transcript and conditional receiving effect under the Book pin.
 const PairingKey = "runtime.machine.pair"
+
+// PairedRunModelsKey asks once, for a pairing made before 0.9.1, whether
+// this computer may run its models on the paired machine. The runtime
+// records the answer on the pairing.
+const PairedRunModelsKey = "runtime.machine.run_models"
 
 // RightsChangeKey is the runtime's person-only question for one typed rights
 // change an operator program requested (rights RIGHTS-O17).

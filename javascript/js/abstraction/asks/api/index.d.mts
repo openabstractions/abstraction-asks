@@ -157,12 +157,12 @@ export interface ChoiceAnswer {
   answeredBy: string;
 }
 
-/** Caller-bound ordinary application choices with explicit pending and replay deadlines, verified attribution and isolated bounded retention. The application owns ordinary presentation and may answer or dismiss its own occurrence through this service. Account-wide answering uses opt-in operator@1 methods. An enrolled assistant answers only choices the application shared through ShareChoice, and only their shared options (responder@1 ListChoices, AnswerChoice); exact ordinary delegation is a separate future profile. Legacy application@1 wire and lifetime behavior remains unchanged. */
+/** Caller-bound ordinary application choices with explicit pending and replay deadlines, verified attribution and isolated bounded retention. The application owns ordinary presentation and may answer or dismiss its own occurrence through this service. Account-wide answering uses opt-in operator@1 methods. An enrolled assistant answers only choices the application shared through ShareChoice, and only their shared options (responder@1 ListChoices, AnswerChoice); exact ordinary delegation is a separate future service. Legacy application@1 wire and lifetime behavior remains unchanged. */
 export declare class ChoiceApplicationClient {
   constructor(transport: FrameTransport);
   /** Admit or replay one caller-scoped ordinary choice. No automatic retry. Reuse the entire reference and unchanged request after an uncertain reply. A missing catalogue entry is irrelevant: application text and offered IDs are explicit. */
   ask(request: ChoiceRequest): Promise<ChoiceObservation>;
-  /** Observe only this caller's full reference, optionally waiting 0..30000 milliseconds. Wait cancellation or timeout changes no decision. Recheck pending/replay deadlines and binding after waking. SDKs never manufacture a fresh deadline on retry. */
+  /** Observe only this caller's full reference, optionally waiting 0..30000 milliseconds. Wait cancellation or an expired deadline changes no decision. Recheck pending/replay deadlines and binding after waking. SDKs never manufacture a fresh deadline on retry. */
   observe(requestRef: RequestRef, waitMs: bigint): Promise<ChoiceObservation>;
   /** Record an offered option for this proven caller's own ordinary full reference. Requester scope and reference are looked up inside the atomic edit after binding recheck; no operator grant or ask-admission policy is required. if_pending conflicts with every terminal decision; false explicitly reconciles the same recorded answer with its original actor and time. No automatic retry, human-presence claim or permission effect. An older service returns unknown_method. */
   answer(requestRef: RequestRef, option: string, ifPending: boolean): Promise<ChoiceDecision>;
@@ -666,7 +666,7 @@ export interface PendingQuestion {
   pendingUntilMs: bigint;
 }
 
-/** Native caller-bound OA permission requests under compiled served definitions and supported first-use selectors, current explicit-block checks and Book quota/replay/refusal pacing. This capability-owned consent admission requires no ordinary question.ask permit. Trusted service missing-permit admission remains separate. Neither admission nor application prose grants Rights authority. This profile exposes no application answering or operator methods. */
+/** Native caller-bound OA permission requests under compiled served definitions and supported first-use selectors, current explicit-block checks and Book quota/replay/refusal pacing. This capability-owned consent admission requires no ordinary question.ask permit. Trusted service missing-permit admission remains separate. Neither admission nor application prose grants Rights authority. This service exposes no application answering or operator methods. */
 export declare class PermissionApplicationClient {
   constructor(transport: FrameTransport);
   request(request: PermissionIntent): Promise<PermissionObservation>;
@@ -688,7 +688,7 @@ export interface PermissionDisplay {
 }
 
 // Trusted capability-authored explanation aligned in order with the frozen
-// effect selections. Monitor never parses target binary or caller prose into
+// effect selections. The Panel never parses target binary or caller prose into
 // this projection.
 export interface PermissionDisplaySelection {
   operation: string;
@@ -768,12 +768,12 @@ export interface Question {
   slots: { [key: string]: string };
 }
 
-/** Application-side human question admission and observation. Server derives caller scope and text, preserves native Via evidence, and owns a versioned bounded [Book](https://openabstractions.github.io/reference.html#concept-asks.book). Operator answering/history use the separately authorized [QuestionOperator](https://openabstractions.github.io/reference.html#concept-asks.question-operator) service; this application service exposes no administrative secret or operator methods. */
+/** Application-side human question admission and observation. The service derives caller scope and text, preserves native Via evidence, and owns a versioned bounded [Book](https://openabstractions.github.io/reference.html#concept-asks.book). Operator answering/history use the separately authorized [QuestionOperator](https://openabstractions.github.io/reference.html#concept-asks.question-operator) service; this application service exposes no administrative secret or operator methods. */
 export declare class QuestionApplicationClient {
   constructor(transport: FrameTransport);
   /** Admit or replay one caller-scoped question. No automatic retry. Identical key/content returns the original admission even after an answer marked once and a service restart. Existing unscoped kept answers are not promoted. */
   ask(question: ApplicationQuestion): Promise<QuestionObservation>;
-  /** Observe only this caller's admission, optionally waiting 0..30000 milliseconds. Waiting expiry may return pending. Client timeout/cancellation ends waiting and neither answers nor cancels the question. Default SDK calls retain a five-second total waiting budget; callers explicitly requesting a longer budget must supply it through their transport/context API. */
+  /** Observe only this caller's admission, optionally waiting 0..30000 milliseconds. Waiting expiry may return pending. A client deadline or cancellation ends waiting and neither answers nor cancels the question. Default SDK calls retain a five-second total deadline; callers explicitly requesting a longer deadline must supply it through their transport/context API. */
   observe(requestKey: string, waitMs: bigint): Promise<QuestionObservation>;
 }
 
@@ -841,7 +841,7 @@ export declare class QuestionOperatorClient {
   dismissChoice(id: string): Promise<ChoiceDecision>;
   /** Read bounded current-book pages. Empty cursor starts enumeration; a gap requires an explicit restart. Receiver checks same-account [Program](https://openabstractions.github.io/reference.html#concept-identity.listener-program-need) identity and its configured operator authorization on every call before reading the [Book](https://openabstractions.github.io/reference.html#concept-asks.book). Slow/disconnected callers retain no server enumeration state. */
   listQuestions(cursor: string, limit: bigint): Promise<OperatorPage>;
-  /** Record an explicitly authorized operator's choice using the catalog's existing options. ID and option are 1..128 UTF-8 bytes without control characters. Atomic same-option replay preserves the original decision. No automatic retry and no implicit resource authorization. A missing operator policy refuses; account identity alone is insufficient. */
+  /** Record an explicitly authorized operator's choice using the catalogue's existing options. ID and option are 1..128 UTF-8 bytes without control characters. Atomic same-option replay preserves the original decision. No automatic retry and no implicit resource authorization. A missing operator policy refuses; account identity alone is insufficient. */
   answerQuestion(id: string, option: string): Promise<OperatorDecision>;
   /** Retire one question for an explicitly authorized operator. ID is 1..128 UTF-8 bytes without control characters. Authorization and context are rechecked inside the atomic edit before removal. Retiring an already retired ID replays retired without a record. No automatic retry; retirement grants and revokes no resource authority. */
   retireQuestion(id: string): Promise<OperatorRetirement>;
@@ -862,14 +862,14 @@ export declare class QuestionOperatorClient {
 
 export declare const QuestionOperatorService: Readonly<{ wireName: "abstraction.asks/operator@1"; Client: typeof QuestionOperatorClient }>;
 
-/** Narrow delegated first-use answering, and answering of ordinary choices applications share with an assistant. The host derives question provenance and the target from its own Book, binds the responder from native same-account Program proof, and consults the current rights policy. It accepts no authority, target, program, resource or expiry claim from the caller. An operator remains separately privileged. */
+/** Narrow delegated first-use answering, and answering of ordinary choices applications share with an assistant. The service derives question provenance and the target from its own Book, binds the responder from native same-account Program proof, and consults the current rights policy. It accepts no authority, target, program, resource or expiry claim from the caller. An operator remains separately privileged. */
 export declare class QuestionResponderClient {
   constructor(transport: FrameTransport);
   /** List at most 1..64 pending runtime first-use questions this proven caller may currently answer: routine ones under its enrollment (question.answer on apps, ASK-R5), and routine ones an exact option-specific responder grant names (ASK-R3). A question that is not routine is never listed (ASK-R6). A returned record contains only the options this caller may answer. Cursors bind caller subject, host epoch and Book revision; gap requires a restart. Recheck grants before returning a page. No general question history is exposed. */
   listAnswerable(cursor: string, limit: bigint): Promise<OperatorPage>;
   /** Answer a routine runtime first-use question only when this caller holds a current enrollment (ASK-R5) or a current exact, expiring, option-specific responder grant (ASK-R3), is no party to it and is no script host (ASK-R7). Every other question is refused to every answerer (ASK-R6). An allow under an enrollment lasts until the enrollment ends (ASK-R4). Recheck the grant under the Book edit lock and before any target rule write. Same-ID/option replay preserves the answer and never writes policy; a different delegated choice conflicts, while a choice without a grant is forbidden. Refuse stale, foreign, forged or out-of-scope questions. A first allow creates a bounded target permission when its guarded policy edit applies; refusal writes no target rule. */
   answer(id: string, option: string): Promise<ResponderDecision>;
-  /** List at most 1..64 pending ordinary choices their applications shared with an assistant, which this proven caller may currently answer under its enrollment (ASK-R9). Each carries only its shared options. A choice whose requester, publisher or bound peer is this caller, or a caller the host refuses, is never listed. Cursors bind caller subject, host epoch and ordinary revision; gap requires a restart. Recheck the answerer before returning a page. */
+  /** List at most 1..64 pending ordinary choices their applications shared with an assistant, which this proven caller may currently answer under its enrollment (ASK-R9). Each carries only its shared options. A choice whose requester, publisher or bound peer is this caller, or a caller the service refuses, is never listed. Cursors bind caller subject, host epoch and ordinary revision; gap requires a restart. Recheck the answerer before returning a page. */
   listChoices(cursor: string, limit: bigint): Promise<AnswerableChoicePage>;
   /** Ask for the right to answer for the person: the enrollment, abstraction.asks/question.answer on apps (ASK-R10). The receiving account and program are bound from the peer; a script host, an operator program or another account reads forbidden. A current enrollment reads permitted. Otherwise the decision is not_granted and the runtime admits its ordinary first-use question for that right, which the person answers in the native permission prompt and an answerer never can; an Allow writes the same enrollment the operator UI writes. A refused Answer or AnswerChoice for want of an enrollment asks the same way. An earlier responder@1 service answers unknown_method. */
   requestAnswering(): Promise<dependencyRights.Decision>;
@@ -905,10 +905,9 @@ export declare class Refusal extends Error {
   offset: number;
 }
 
-// Deprecated native question-operation request descriptor. Removal is scheduled
-// for Train B (expected 0.9.0), W2-01a.1, under TD13/TD57's stored-state and
-// declared outside-adopter retirement conditions. Wait cancellation belongs to
-// the native client context. This metadata descriptor does not replace the
+// Deprecated native question-operation request descriptor. It is kept while
+// stored state or an outside adopter still uses it. Wait cancellation belongs
+// to the native client context. This metadata descriptor does not replace the
 // existing handwritten line transport.
 export interface Request {
   op: string;
@@ -952,12 +951,11 @@ export interface ResponderDecision {
 export type ResponderEffectOutcome = (typeof ResponderEffectOutcome)[keyof typeof ResponderEffectOutcome];
 export declare const ResponderEffectOutcome: Readonly<{ None: "none"; Applied: "applied"; Conflict: "conflict"; Forbidden: "forbidden"; Unavailable: "unavailable" }>;
 
-// Deprecated native question-operation response descriptor. Removal is
-// scheduled for Train B (expected 0.9.0), W2-01a.1, under TD13/TD57's
-// stored-state and declared outside-adopter retirement conditions. Own response
-// projection. Any nonempty code/error refuses, including unknown future codes.
-// Evidence supplement and existing wire handling remain native; no generated
-// complete service interface is claimed.
+// Deprecated native question-operation response descriptor. It is kept while
+// stored state or an outside adopter still uses it. Own response projection.
+// Any nonempty code/error refuses, including unknown future codes. Evidence
+// supplement and existing wire handling remain native; no generated complete
+// service interface is claimed.
 export interface ResponseMetadata {
   code: string;
   error: string;

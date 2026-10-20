@@ -367,11 +367,10 @@ class Question:
 
 @dataclasses.dataclass(kw_only=True)
 class Request:
-    """Deprecated native question-operation request descriptor. Removal is
-    scheduled for Train B (expected 0.9.0), W2-01a.1, under TD13/TD57's
-    stored-state and declared outside-adopter retirement conditions. Wait
-    cancellation belongs to the native client context. This metadata descriptor
-    does not replace the existing handwritten line transport."""
+    """Deprecated native question-operation request descriptor. It is kept while
+    stored state or an outside adopter still uses it. Wait cancellation belongs
+    to the native client context. This metadata descriptor does not replace the
+    existing handwritten line transport."""
 
     op: str = ""
     ask: Question | None = None
@@ -414,12 +413,11 @@ class RecordMetadata:
 
 @dataclasses.dataclass(kw_only=True)
 class ResponseMetadata:
-    """Deprecated native question-operation response descriptor. Removal is
-    scheduled for Train B (expected 0.9.0), W2-01a.1, under TD13/TD57's
-    stored-state and declared outside-adopter retirement conditions. Own
-    response projection. Any nonempty code/error refuses, including unknown
-    future codes. Evidence supplement and existing wire handling remain native;
-    no generated complete service interface is claimed."""
+    """Deprecated native question-operation response descriptor. It is kept while
+    stored state or an outside adopter still uses it. Own response projection.
+    Any nonempty code/error refuses, including unknown future codes. Evidence
+    supplement and existing wire handling remain native; no generated complete
+    service interface is claimed."""
 
     code: str = ""
     error: str = ""
@@ -956,7 +954,7 @@ class PendingQuestion:
 @dataclasses.dataclass(kw_only=True)
 class PermissionDisplaySelection:
     """Trusted capability-authored explanation aligned in order with the frozen
-    effect selections. Monitor never parses target binary or caller prose into
+    effect selections. The Panel never parses target binary or caller prose into
     this projection."""
 
     operation: str = ""
@@ -12902,9 +12900,9 @@ _SERVICE_RECORDS = {
 
 
 class QuestionApplication:
-    """Application-side human question admission and observation. Server derives
-    caller scope and text, preserves native Via evidence, and owns a versioned
-    bounded
+    """Application-side human question admission and observation. The service
+    derives caller scope and text, preserves native Via evidence, and owns a
+    versioned bounded
     [Book](https://openabstractions.github.io/reference.html#concept-asks.book).
     Operator answering/history use the separately authorized
     [QuestionOperator](https://openabstractions.github.io/reference.html#concept-asks.question-operator)
@@ -12920,11 +12918,11 @@ class QuestionApplication:
 
     def observe(self, request_key: str, wait_ms: int) -> QuestionObservation:
         """Observe only this caller's admission, optionally waiting 0..30000
-        milliseconds. Waiting expiry may return pending. Client
-        timeout/cancellation ends waiting and neither answers nor cancels the
-        question. Default SDK calls retain a five-second total waiting budget;
-        callers explicitly requesting a longer budget must supply it through
-        their transport/context API."""
+        milliseconds. Waiting expiry may return pending. A client deadline or
+        cancellation ends waiting and neither answers nor cancels the question.
+        Default SDK calls retain a five-second total deadline; callers
+        explicitly requesting a longer deadline must supply it through their
+        transport/context API."""
         raise NotImplementedError
 
 
@@ -13122,7 +13120,7 @@ class QuestionOperator:
         raise NotImplementedError
 
     def answer_question(self, id: str, option: str) -> OperatorDecision:
-        """Record an explicitly authorized operator's choice using the catalog's
+        """Record an explicitly authorized operator's choice using the catalogue's
         existing options. ID and option are 1..128 UTF-8 bytes without control
         characters. Atomic same-option replay preserves the original decision.
         No automatic retry and no implicit resource authorization. A missing
@@ -13688,7 +13686,7 @@ class ChoiceApplication:
     operator@1 methods. An enrolled assistant answers only choices the
     application shared through ShareChoice, and only their shared options
     (responder@1 ListChoices, AnswerChoice); exact ordinary delegation is a
-    separate future profile. Legacy application@1 wire and lifetime behavior
+    separate future service. Legacy application@1 wire and lifetime behavior
     remains unchanged."""
 
     def ask(self, request: ChoiceRequest) -> ChoiceObservation:
@@ -13700,9 +13698,9 @@ class ChoiceApplication:
 
     def observe(self, request_ref: RequestRef, wait_ms: int) -> ChoiceObservation:
         """Observe only this caller's full reference, optionally waiting 0..30000
-        milliseconds. Wait cancellation or timeout changes no decision. Recheck
-        pending/replay deadlines and binding after waking. SDKs never
-        manufacture a fresh deadline on retry."""
+        milliseconds. Wait cancellation or an expired deadline changes no
+        decision. Recheck pending/replay deadlines and binding after waking.
+        SDKs never manufacture a fresh deadline on retry."""
         raise NotImplementedError
 
     def answer(self, request_ref: RequestRef, option: str, if_pending: bool) -> ChoiceDecision:
@@ -13983,8 +13981,8 @@ class ChoiceApplicationDispatcher:
 
 class QuestionResponder:
     """Narrow delegated first-use answering, and answering of ordinary choices
-    applications share with an assistant. The host derives question provenance
-    and the target from its own Book, binds the responder from native
+    applications share with an assistant. The service derives question
+    provenance and the target from its own Book, binds the responder from native
     same-account Program proof, and consults the current rights policy. It
     accepts no authority, target, program, resource or expiry claim from the
     caller. An operator remains separately privileged."""
@@ -14020,9 +14018,9 @@ class QuestionResponder:
         with an assistant, which this proven caller may currently answer under
         its enrollment (ASK-R9). Each carries only its shared options. A choice
         whose requester, publisher or bound peer is this caller, or a caller the
-        host refuses, is never listed. Cursors bind caller subject, host epoch
-        and ordinary revision; gap requires a restart. Recheck the answerer
-        before returning a page."""
+        service refuses, is never listed. Cursors bind caller subject, host
+        epoch and ordinary revision; gap requires a restart. Recheck the
+        answerer before returning a page."""
         raise NotImplementedError
 
     def request_answering(self) -> _dependency_rights.Decision:
@@ -14254,7 +14252,7 @@ class PermissionApplication:
     quota/replay/refusal pacing. This capability-owned consent admission
     requires no ordinary question.ask permit. Trusted service missing-permit
     admission remains separate. Neither admission nor application prose grants
-    Rights authority. This profile exposes no application answering or operator
+    Rights authority. This service exposes no application answering or operator
     methods."""
 
     def request(self, request: PermissionIntent) -> PermissionObservation:

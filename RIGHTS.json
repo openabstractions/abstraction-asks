@@ -52,14 +52,14 @@
           "abstraction.asks/responder@1"
         ],
         "disclosure": "List answerable; apply attributed allow/refusal under enrollment and renew expiry; paired allows atomic. List shared ordinary choices and record a shared option; audited, no OA permission effect. The enrollment on apps is asked at first use and answered by the person only.",
-        "lifecycle": "apps = every current and later app in receiving account; routine admitted first-use requests and the options apps share in ordinary choices only. Lapses 30 days after the last answer; Stop ends it.",
+        "lifecycle": "apps = every current and later app in receiving account; routine admitted first-use requests and the options apps share in ordinary choices only. Stays until Stop.",
         "first_use": "exact",
         "served": true
       },
       "label": "abstraction.asks/question.answer",
       "supported_selectors": [],
       "first_use_selectors": [],
-      "collection": "apps = every current and later app in receiving account; routine admitted first-use requests and the options apps share in ordinary choices only. Lapses 30 days after the last answer; Stop ends it.",
+      "collection": "apps = every current and later app in receiving account; routine admitted first-use requests and the options apps share in ordinary choices only. Stays until Stop.",
       "all_effect": "",
       "request_type": "string (legacy exact resource)"
     },

@@ -3988,10 +3988,9 @@ export function newQuestion() {
   return { asker: "", key: "", slots: {} };
 }
 
-// Deprecated native question-operation request descriptor. Removal is scheduled
-// for Train B (expected 0.9.0), W2-01a.1, under TD13/TD57's stored-state and
-// declared outside-adopter retirement conditions. Wait cancellation belongs to
-// the native client context. This metadata descriptor does not replace the
+// Deprecated native question-operation request descriptor. It is kept while
+// stored state or an outside adopter still uses it. Wait cancellation belongs
+// to the native client context. This metadata descriptor does not replace the
 // existing handwritten line transport.
 export function newRequest() {
   return { op: "", ask: null, wait: false, id: "", option: "", admin: "" };
@@ -4011,12 +4010,11 @@ export function newRecordMetadata() {
   return { id: "", asker: "", key: "", about: "", text: "", options: [], asked: "", option: "", answered: "", kept: false, yes: false };
 }
 
-// Deprecated native question-operation response descriptor. Removal is
-// scheduled for Train B (expected 0.9.0), W2-01a.1, under TD13/TD57's
-// stored-state and declared outside-adopter retirement conditions. Own response
-// projection. Any nonempty code/error refuses, including unknown future codes.
-// Evidence supplement and existing wire handling remain native; no generated
-// complete service interface is claimed.
+// Deprecated native question-operation response descriptor. It is kept while
+// stored state or an outside adopter still uses it. Own response projection.
+// Any nonempty code/error refuses, including unknown future codes. Evidence
+// supplement and existing wire handling remain native; no generated complete
+// service interface is claimed.
 export function newResponseMetadata() {
   return { code: "", error: "", answer: null, records: [] };
 }
@@ -4376,7 +4374,7 @@ export function newPendingQuestion() {
 }
 
 // Trusted capability-authored explanation aligned in order with the frozen
-// effect selections. Monitor never parses target binary or caller prose into
+// effect selections. The Panel never parses target binary or caller prose into
 // this projection.
 export function newPermissionDisplaySelection() {
   return { operation: "", target: "", collection: "", allEffect: "", disclosure: "" };

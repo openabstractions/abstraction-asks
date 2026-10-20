@@ -67,6 +67,7 @@ type Book struct {
 	liveWaitCount      int
 	presentationClaims map[PresentationSession]PresentationClaim
 	presentationSeen   map[PresentationSession]map[string]bool
+	popupShown         map[string]time.Time
 	// presentationGen counts each session slot's claims and releases.
 	presentationGen map[PresentationSession]uint64
 	popupRates      map[string]popupRate

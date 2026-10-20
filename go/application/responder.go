@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -65,12 +66,34 @@ func (h *Host) EnableResponderAdmission(admit func(context.Context, *identity.Pe
 	return nil
 }
 
+// EnableResponderRefusal names callers refused by identity alone. Responder
+// calls refuse them as forbidden before any preparation runs. refused learns
+// whether the call is a responder wait.
+func (h *Host) EnableResponderRefusal(refused func(*identity.Peer, bool) bool) error {
+	h.lifecycle.Lock()
+	defer h.lifecycle.Unlock()
+	if h.serving || h.ctx.Err() != nil || refused == nil {
+		return errors.New("asks: configure responder refusal before Serve")
+	}
+	h.responderRefusal = refused
+	return nil
+}
+
+// errResponderIdentity is a refusal by the caller's identity alone.
+var errResponderIdentity = fmt.Errorf("%w: caller identity", ErrResponderForbidden)
+
 type responderReceiver struct {
 	receiver
 	ctx context.Context
 }
 
-func (r *responderReceiver) prepare() error {
+func (r *responderReceiver) prepare(waiting bool) error {
+	if r.host.responderRefusal != nil {
+		peer, err := r.call.Peer()
+		if err != nil || r.host.responderRefusal(peer, waiting) {
+			return errResponderIdentity
+		}
+	}
 	if r.host.responderPreparation == nil {
 		return nil
 	}
@@ -95,7 +118,7 @@ func (r *responderReceiver) prepare() error {
 }
 
 func (r *responderReceiver) preparationRefused(err error) bool {
-	return r.host.responderAdmission == nil && errors.Is(err, ErrResponderForbidden)
+	return errors.Is(err, errResponderIdentity) || r.host.responderAdmission == nil && errors.Is(err, ErrResponderForbidden)
 }
 
 func (r *responderReceiver) checkCaller(waiting bool) error {
@@ -204,7 +227,7 @@ func (r *responderReceiver) listAnswerable(cursor string, limit int64, waiting b
 	if len(cursor) > 256 || !utf8.ValidString(cursor) || limit < 1 || limit > 64 {
 		return responderPageRefusal(wire.OperatorPageOutcomeInvalid), nil
 	}
-	if err := r.prepare(); err != nil {
+	if err := r.prepare(waiting); err != nil {
 		if r.preparationRefused(err) {
 			return responderPageRefusal(wire.OperatorPageOutcomeForbidden), nil
 		}
@@ -314,7 +337,7 @@ func (r *responderReceiver) Answer(id, option string) (wire.ResponderDecision, e
 		result.Outcome = wire.OperatorDecisionOutcomeForbidden
 		return result, nil
 	}
-	if err := r.prepare(); err != nil {
+	if err := r.prepare(false); err != nil {
 		if r.preparationRefused(err) {
 			result.Outcome = wire.OperatorDecisionOutcomeForbidden
 		}

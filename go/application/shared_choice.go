@@ -84,7 +84,7 @@ func (r *responderReceiver) ListChoices(cursor string, limit int64) (wire.Answer
 	if len(cursor) > 256 || !utf8.ValidString(cursor) || limit < 1 || limit > 64 {
 		return answerableRefusal(wire.OperatorPageOutcomeInvalid), nil
 	}
-	if err := r.prepare(); err != nil {
+	if err := r.prepare(false); err != nil {
 		if r.preparationRefused(err) {
 			return answerableRefusal(wire.OperatorPageOutcomeForbidden), nil
 		}
@@ -172,7 +172,7 @@ func (r *responderReceiver) AnswerChoice(id, option string) (wire.ChoiceDecision
 	if err != nil {
 		return refused(wire.ChoiceDecisionOutcomeForbidden)
 	}
-	if err := r.prepare(); err != nil {
+	if err := r.prepare(false); err != nil {
 		if r.preparationRefused(err) {
 			return refused(wire.ChoiceDecisionOutcomeForbidden)
 		}

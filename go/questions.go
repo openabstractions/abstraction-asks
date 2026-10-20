@@ -70,6 +70,7 @@ func ProgramReviewPresentation(slots map[string]string) (title, instruction, det
 const FirstUseKey = catalogue.FirstUseKey
 const SystemSecurityLogKey = catalogue.SystemSecurityLogKey
 const PairingKey = catalogue.PairingKey
+const PairedRunModelsKey = catalogue.PairedRunModelsKey
 const ApplicationCommandOnceKey = catalogue.ApplicationCommandOnceKey
 const RightsChangeKey = catalogue.RightsChangeKey
 

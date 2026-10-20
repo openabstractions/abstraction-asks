@@ -49,6 +49,7 @@ type Host struct {
 	responderParked      chan struct{}
 	responderAdmission   func(context.Context, *identity.Peer) error
 	responderPreparation func(context.Context) (context.Context, error)
+	responderRefusal     func(*identity.Peer, bool) bool
 	// choiceResponder checks an enrolled assistant answering a shared
 	// ordinary choice (ASK-R9).
 	choiceResponder AuthorizeChoiceResponder

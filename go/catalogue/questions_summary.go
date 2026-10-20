@@ -17,6 +17,7 @@ var questionSummaries = map[string]questionSummary{
 	AgentEnrollmentKey:        {"Asked a question", "Asked a question"},
 	AgentUpdateKey:            {"Asked a question", "Asked a question"},
 	PairingKey:                {"Asked to pair computers", "Asked a question"},
+	PairedRunModelsKey:        {"Asked to run models on a paired computer", "Asked a question"},
 	"content.replace":         {"Asked to replace stored content once", "Asked a question"},
 	"rights.register":         {"Asked for permissions", "Asked a question"},
 	BoxFolderChangeKey:        {"Asked to change files in {folder.leaf}", "Asked to change files in a folder"},

@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"syscall"
 	"testing"
+
+	"github.com/openabstractions/abstraction-identity/hostfixture"
 )
 
 // signedHosts are signed script hosts that may be installed here; the first
@@ -34,6 +36,13 @@ func platformCases(t testing.TB, dir string) []Case {
 	}
 	if len(cases) == 0 {
 		t.Log("no signed script host installed here; the renamed signed copy row is skipped")
+	}
+	// An unsigned renamed copy of Python is named by its version resource.
+	if python, ok := hostfixture.InstalledPython(); ok {
+		stripped := hostfixture.UnsignedCopy(t, python, dir, "unsigned-tool.exe", false)
+		cases = append(cases, Case{Name: "an unsigned renamed copy of python.exe", Program: stripped, Host: true})
+	} else {
+		t.Log("no Python installed here; the unsigned renamed Python row is skipped")
 	}
 	long := filepath.Join(dir, "Long Folder Name", "powershell.exe")
 	if err := os.MkdirAll(filepath.Dir(long), 0o755); err != nil {

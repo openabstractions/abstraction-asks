@@ -35,7 +35,7 @@ func (r *responderReceiver) RequestAnswering() (rwire.Decision, error) {
 	if err != nil {
 		return rwire.Decision{Outcome: rwire.DecisionOutcomeForbidden}, nil
 	}
-	if err := r.prepare(); err != nil {
+	if err := r.prepare(false); err != nil {
 		if r.preparationRefused(err) {
 			return rwire.Decision{Outcome: rwire.DecisionOutcomeForbidden}, nil
 		}

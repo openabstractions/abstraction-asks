@@ -111,7 +111,15 @@ func SetupPresentationForFacts(facts SetupQuestionFacts) (SetupPresentation, err
 		q.Title = SetupRequestSentence(facts.Requester, facts.RequestUse)
 	}
 	if len(facts.Targets) == 0 {
+		// A requested setup names the requesting app as the one asking;
+		// Details keep the sizes and licences.
 		switch {
+		case facts.Requester != "" && pick != nil && pictures != nil:
+			q.Title = facts.Requester + " wants to set up chat and picture models for this account. Set them up?"
+		case facts.Requester != "" && pictures != nil:
+			q.Title = facts.Requester + " wants to set up a picture model for this account. Set it up?"
+		case facts.Requester != "":
+			q.Title = facts.Requester + " wants to set up a chat model for this account. Set it up?"
 		case pick != nil && pictures != nil:
 			q.Title = "Set up the account's default chat and picture models?"
 		case pictures != nil:
@@ -119,14 +127,10 @@ func SetupPresentationForFacts(facts SetupQuestionFacts) (SetupPresentation, err
 		default:
 			q.Title = "Set up the account's default chat model?"
 		}
-		if facts.Requester != "" {
-			lead := facts.Requester + " asked for this setup. "
+		if facts.Requester != "" && facts.RequestUse == "code" && pick != nil {
 			// The Set up answer to a code request lets the requester chat
-			// with the model (ruling 2026-12-05 batch 2, item 6).
-			if facts.RequestUse == "code" && pick != nil {
-				lead += facts.Requester + " can use this model. "
-			}
-			q.Details = lead + q.Details
+			// with the model.
+			q.Details = facts.Requester + " can use this model. " + q.Details
 		}
 	}
 	return q, nil

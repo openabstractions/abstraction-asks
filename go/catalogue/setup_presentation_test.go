@@ -111,13 +111,13 @@ func TestSetupQuestionHeadingBodyAndDetails(t *testing.T) {
 		// A declared code request names the chat permission its Set up
 		// answer writes; a picture request names none.
 		q = render(t, SetupQuestionFacts{Requester: "OpenCode", RequestUse: "code", Code: code()})
-		if !strings.HasPrefix(q.Details, "OpenCode asked for this setup. OpenCode can use this model. ") {
+		if q.Title != "OpenCode wants to set up a chat model for this account. Set it up?" || !strings.HasPrefix(q.Details, "OpenCode can use this model. ") {
 			t.Fatalf("code request details = %q", q.Details)
 		}
 		account := picture(false)
 		account.Permissions, account.PackageBytes, account.PackagePeakBytes = nil, 0, 0
 		q = render(t, SetupQuestionFacts{Requester: "ComfyUI", RequestUse: "image", Picture: account})
-		if !strings.HasPrefix(q.Details, "ComfyUI asked for this setup. ") || strings.Contains(q.Details, "can use this model") {
+		if q.Title != "ComfyUI wants to set up a picture model for this account. Set it up?" || strings.Contains(q.Details, "asked for this setup") || strings.Contains(q.Details, "can use this model") {
 			t.Fatalf("image request details = %q", q.Details)
 		}
 	})

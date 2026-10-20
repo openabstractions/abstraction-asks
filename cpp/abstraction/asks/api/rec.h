@@ -1103,10 +1103,9 @@ struct Question {
     std::map<std::string, std::string> slots;
 };
 
-// Deprecated native question-operation request descriptor. Removal is scheduled
-// for Train B (expected 0.9.0), W2-01a.1, under TD13/TD57's stored-state and
-// declared outside-adopter retirement conditions. Wait cancellation belongs to
-// the native client context. This metadata descriptor does not replace the
+// Deprecated native question-operation request descriptor. It is kept while
+// stored state or an outside adopter still uses it. Wait cancellation belongs
+// to the native client context. This metadata descriptor does not replace the
 // existing handwritten line transport.
 struct Request {
     std::string op;
@@ -1145,12 +1144,11 @@ struct RecordMetadata {
     bool yes = false;
 };
 
-// Deprecated native question-operation response descriptor. Removal is
-// scheduled for Train B (expected 0.9.0), W2-01a.1, under TD13/TD57's
-// stored-state and declared outside-adopter retirement conditions. Own response
-// projection. Any nonempty code/error refuses, including unknown future codes.
-// Evidence supplement and existing wire handling remain native; no generated
-// complete service interface is claimed.
+// Deprecated native question-operation response descriptor. It is kept while
+// stored state or an outside adopter still uses it. Own response projection.
+// Any nonempty code/error refuses, including unknown future codes. Evidence
+// supplement and existing wire handling remain native; no generated complete
+// service interface is claimed.
 struct ResponseMetadata {
     std::string code;
     std::string error;
@@ -1591,7 +1589,7 @@ struct PermissionObservation {
 };
 
 // Trusted capability-authored explanation aligned in order with the frozen
-// effect selections. Monitor never parses target binary or caller prose into
+// effect selections. The Panel never parses target binary or caller prose into
 // this projection.
 struct PermissionDisplaySelection {
     std::string operation;
@@ -1791,9 +1789,10 @@ struct NotificationChangePage {
 // <owner>/<name>; question the pending question's id; credential the
 // credential's name; retry_after_ms the earliest useful retry in milliseconds,
 // omitted when zero. Stop asking is denied with ask none. Current carriers
-// include config@2, messages@1, registry@3, endpoint@2 and chat@3, declared in
-// config.thrift, messages.thrift, registration.thrift and inference.thrift.
-// Other services adopt it in their scheduled versions.
+// include config@2, messages@1, registry@3, endpoint@2, chat@3 and models@1,
+// declared in config.thrift, messages.thrift, registration.thrift,
+// inference.thrift and models.thrift. Other services adopt it in their
+// scheduled versions.
 struct EndpointRefusalDetail {
     std::string source;
     EndpointRefusalDecision decision{};

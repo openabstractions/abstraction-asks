@@ -209,7 +209,7 @@ func (r *responderWaitReceiver) Observe(cursor string, waitMs int64) (waitwire.W
 	outcome, err := r.host.book.ChangeGate().Wait(lifetime, wait, watch.Probe{
 		Read: func() (bool, error) {
 			r.ctx = lifetime
-			if err := r.prepare(); err != nil {
+			if err := r.prepare(true); err != nil {
 				if r.preparationRefused(err) {
 					return false, ErrResponderForbidden
 				}

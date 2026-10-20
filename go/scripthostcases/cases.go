@@ -1,9 +1,9 @@
 // Package scripthostcases is the one table of script-host cases that every
 // caller of identity's script-host facts runs in its own tests (asks ASK-A8,
-// ASK-R7, rights RIGHTS-R22): the defaults exclusion and the prompt read
-// Host (asks.ScriptHostSubject), and the answerer refusals, the enrollment
-// refusal and the Panel's assistant chooser read Foreign
-// (asks.AnswererRule), so a caller that bypasses either rule fails here.
+// ASK-R7, rights RIGHTS-R22): the prompt reads Host (asks.ScriptHostSubject),
+// and the defaults exclusion, the answerer refusals, the enrollment refusal
+// and the Panel's assistant chooser read Foreign (asks.AnswererRule), so a
+// caller that bypasses either rule fails here.
 package scripthostcases
 
 import (

@@ -1381,11 +1381,10 @@ pub struct Question {
     pub slots: ::std::collections::BTreeMap<::std::string::String, ::std::string::String>,
 }
 
-/// Deprecated native question-operation request descriptor. Removal is
-/// scheduled for Train B (expected 0.9.0), W2-01a.1, under TD13/TD57's
-/// stored-state and declared outside-adopter retirement conditions. Wait
-/// cancellation belongs to the native client context. This metadata descriptor
-/// does not replace the existing handwritten line transport.
+/// Deprecated native question-operation request descriptor. It is kept while
+/// stored state or an outside adopter still uses it. Wait cancellation belongs
+/// to the native client context. This metadata descriptor does not replace the
+/// existing handwritten line transport.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Request {
     pub op: ::std::string::String,
@@ -1426,12 +1425,11 @@ pub struct RecordMetadata {
     pub yes: bool,
 }
 
-/// Deprecated native question-operation response descriptor. Removal is
-/// scheduled for Train B (expected 0.9.0), W2-01a.1, under TD13/TD57's
-/// stored-state and declared outside-adopter retirement conditions. Own
-/// response projection. Any nonempty code/error refuses, including unknown
-/// future codes. Evidence supplement and existing wire handling remain native;
-/// no generated complete service interface is claimed.
+/// Deprecated native question-operation response descriptor. It is kept while
+/// stored state or an outside adopter still uses it. Own response projection.
+/// Any nonempty code/error refuses, including unknown future codes. Evidence
+/// supplement and existing wire handling remain native; no generated complete
+/// service interface is claimed.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ResponseMetadata {
     pub code: ::std::string::String,
@@ -1932,7 +1930,7 @@ pub struct PendingQuestion {
 }
 
 /// Trusted capability-authored explanation aligned in order with the frozen
-/// effect selections. Monitor never parses target binary or caller prose into
+/// effect selections. The Panel never parses target binary or caller prose into
 /// this projection.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct PermissionDisplaySelection {
@@ -17349,9 +17347,9 @@ fn service_exchange_timed<T: FrameTransport>(transport: &T, mut request: OAServi
     transport.exchange_frame_timed(&frame, &timed[..value], &timed[value + 1..]).map_err(CallError::Transport)
 }
 
-/// Application-side human question admission and observation. Server derives
-/// caller scope and text, preserves native Via evidence, and owns a versioned
-/// bounded
+/// Application-side human question admission and observation. The service
+/// derives caller scope and text, preserves native Via evidence, and owns a
+/// versioned bounded
 /// [Book](https://openabstractions.github.io/reference.html#concept-asks.book).
 /// Operator answering/history use the separately authorized
 /// [QuestionOperator](https://openabstractions.github.io/reference.html#concept-asks.question-operator)
@@ -17365,11 +17363,11 @@ pub trait QuestionApplication {
     /// are not promoted.
     fn ask(&self, question: ApplicationQuestion) -> ::std::result::Result<QuestionObservation, Self::Error>;
     /// Observe only this caller's admission, optionally waiting 0..30000
-    /// milliseconds. Waiting expiry may return pending. Client
-    /// timeout/cancellation ends waiting and neither answers nor cancels the
-    /// question. Default SDK calls retain a five-second total waiting budget;
-    /// callers explicitly requesting a longer budget must supply it through
-    /// their transport/context API.
+    /// milliseconds. Waiting expiry may return pending. A client deadline or
+    /// cancellation ends waiting and neither answers nor cancels the question.
+    /// Default SDK calls retain a five-second total deadline; callers
+    /// explicitly requesting a longer deadline must supply it through their
+    /// transport/context API.
     fn observe(&self, request_key: ::std::string::String, wait_ms: i64) -> ::std::result::Result<QuestionObservation, Self::Error>;
 }
 
@@ -17492,7 +17490,7 @@ pub trait QuestionOperator {
     /// [Book](https://openabstractions.github.io/reference.html#concept-asks.book).
     /// Slow/disconnected callers retain no server enumeration state.
     fn list_questions(&self, cursor: ::std::string::String, limit: i64) -> ::std::result::Result<OperatorPage, Self::Error>;
-    /// Record an explicitly authorized operator's choice using the catalog's
+    /// Record an explicitly authorized operator's choice using the catalogue's
     /// existing options. ID and option are 1..128 UTF-8 bytes without control
     /// characters. Atomic same-option replay preserves the original decision.
     /// No automatic retry and no implicit resource authorization. A missing
@@ -17934,7 +17932,7 @@ impl<T: FrameTransport> QuestionOperatorClient<T> {
 /// operator@1 methods. An enrolled assistant answers only choices the
 /// application shared through ShareChoice, and only their shared options
 /// (responder@1 ListChoices, AnswerChoice); exact ordinary delegation is a
-/// separate future profile. Legacy application@1 wire and lifetime behavior
+/// separate future service. Legacy application@1 wire and lifetime behavior
 /// remains unchanged.
 pub trait ChoiceApplication {
     type Error;
@@ -17944,9 +17942,9 @@ pub trait ChoiceApplication {
     /// offered IDs are explicit.
     fn ask(&self, request: ChoiceRequest) -> ::std::result::Result<ChoiceObservation, Self::Error>;
     /// Observe only this caller's full reference, optionally waiting 0..30000
-    /// milliseconds. Wait cancellation or timeout changes no decision. Recheck
-    /// pending/replay deadlines and binding after waking. SDKs never
-    /// manufacture a fresh deadline on retry.
+    /// milliseconds. Wait cancellation or an expired deadline changes no
+    /// decision. Recheck pending/replay deadlines and binding after waking.
+    /// SDKs never manufacture a fresh deadline on retry.
     fn observe(&self, request_ref: RequestRef, wait_ms: i64) -> ::std::result::Result<ChoiceObservation, Self::Error>;
     /// Record an offered option for this proven caller's own ordinary full
     /// reference. Requester scope and reference are looked up inside the atomic
@@ -18144,8 +18142,8 @@ impl<T: FrameTransport> ChoiceApplication for ChoiceApplicationClient<T> {
 }
 
 /// Narrow delegated first-use answering, and answering of ordinary choices
-/// applications share with an assistant. The host derives question provenance
-/// and the target from its own Book, binds the responder from native
+/// applications share with an assistant. The service derives question
+/// provenance and the target from its own Book, binds the responder from native
 /// same-account Program proof, and consults the current rights policy. It
 /// accepts no authority, target, program, resource or expiry claim from the
 /// caller. An operator remains separately privileged.
@@ -18177,9 +18175,9 @@ pub trait QuestionResponder {
     /// with an assistant, which this proven caller may currently answer under
     /// its enrollment (ASK-R9). Each carries only its shared options. A choice
     /// whose requester, publisher or bound peer is this caller, or a caller the
-    /// host refuses, is never listed. Cursors bind caller subject, host epoch
-    /// and ordinary revision; gap requires a restart. Recheck the answerer
-    /// before returning a page.
+    /// service refuses, is never listed. Cursors bind caller subject, host
+    /// epoch and ordinary revision; gap requires a restart. Recheck the
+    /// answerer before returning a page.
     fn list_choices(&self, cursor: ::std::string::String, limit: i64) -> ::std::result::Result<AnswerableChoicePage, Self::Error>;
     /// Ask for the right to answer for the person: the enrollment,
     /// abstraction.asks/question.answer on apps (ASK-R10). The receiving
@@ -18339,7 +18337,7 @@ impl<T: FrameTransport> QuestionResponder for QuestionResponderClient<T> {
 /// quota/replay/refusal pacing. This capability-owned consent admission
 /// requires no ordinary question.ask permit. Trusted service missing-permit
 /// admission remains separate. Neither admission nor application prose grants
-/// Rights authority. This profile exposes no application answering or operator
+/// Rights authority. This service exposes no application answering or operator
 /// methods.
 pub trait PermissionApplication {
     type Error;

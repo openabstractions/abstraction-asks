@@ -482,13 +482,13 @@ delegation the target permit MUST expire within five minutes and before the
 delegation expires, computed again at the rights edit time after lock
 waiting. Under an enrollment the edit is the rights service's
 `ChangeRulesUnderAnswer` (RIGHTS-R16): it reads the enrollment inside the
-same atomic edit, renews it, and writes the permit `set_by` the answerer,
-expiring at the enrollment's stamped expiry. A paired first-use answer
+same atomic edit and writes the permit `set_by` the answerer, with no
+expiry. A paired first-use answer
 writes both action rules in one rights edit; a conflict on either leaves
 neither new rule, under an exact delegation or an enrollment.
 A rule on the target that someone else set stays, and a deny there reads
 `conflict`. A first `refuse` under an enrollment writes no target rule and
-renews the enrollment the same way. `refuse`
+checks the enrollment the same way. `refuse`
 records the choice without a target rule. The response MUST distinguish the
 recorded answer from an applied, conflicted, forbidden or unavailable target
 effect and report the current target decision when obtainable. A same-option
@@ -505,7 +505,7 @@ to answer permission questions or shared choices read `forbidden`.
 The person enrolls an answerer with one yes (VISION 2026-10-03, "The
 0.4.0 rights slice"): an operator writes a permit for
 `abstraction.asks/question.answer` on the resource `apps`, subject the
-answerer program, expiring 30 days after the edit (RIGHTS-R16). The yes is
+answerer program, with no expiry (RIGHTS-R16). The yes is
 given in the operator UI, worded "Let <program> answer OpenAbstractions
 questions for you" with a warning naming what it answers and what stays with
 the person (research/rights-model/PROPOSAL.md §8.1), or in the native
@@ -513,12 +513,10 @@ permission prompt when the answerer asks for the right like any other
 (ASK-R10). The operator UI MUST present it only to the person. No answerer
 can answer it: the operator UI's yes is no question in the Book, the
 prompt's question is administrative (ASK-R6), and only an operator writes
-the rule. Each applied allow or accepted
-refusal renews the enrollment; a conflicting effect renews nothing. It
-lapses after 30 days without an accepted answer. Stop
+the rule. The enrollment persists until the person changes it. Stop
 removes the rule and ends future answers; checking the optional cleanup also
 removes current permits whose `set_by` is the answerer in the same rights
-edit. The default leaves existing permits at their stamped expiry (RIGHTS-R16).
+edit. The default leaves existing permits in place (RIGHTS-R16).
 The answerer's next call reads
 `forbidden`, and the questions come to the person. The service MUST check,
 on every `ListAnswerable` record and option and inside the edit of every
@@ -536,8 +534,8 @@ enrollment also answers the options applications share in ordinary choices
 cannot be undone, and states ASK-R9's known limit.
 
 **[ASK-R6] A first-use question's tier comes from one table.** A permission
-question of any tier stays with the person in the OA preview. A first-use
-question takes the tier of the permission it decides, from
+question of any level stays with the person in the OA preview. A first-use
+question takes the level of the permission it decides, from
 `grants.FirstUseTier` (abstraction-facade `go/grants/tiers.go`), the one
 table the runtime and the operator UI both read. Routine: `complete` on a
 model server OpenAbstractions runs on this machine: a native provider
@@ -634,11 +632,12 @@ named by its original file name. One shared table
 (`scripthostcases`) runs through every caller's tests, its rows marking a
 script host and a program that runs foreign code (stock OpenCode as a Bun
 standalone executable, an Electron program with `RunAsNode` on), and the answerer rule's
-table (`TestAnswererRuleTable`) runs without a runtime. The gap is open:
-the script-host check reads a signed original file name, and an unsigned
-interpreter copied under another name is not caught. Ruling 40
-(decisions/RULINGS-2026-11-24-backlog-batch.md) keeps that check and does
-not close the gap. This is a boundary between cooperating programs of one
+table (`TestAnswererRuleTable`) runs without a runtime. An interpreter
+copied under another name without its signature is named by identity's image
+marker table (ID-I1, [RULING-2026-12-12-rights-v2](../../decisions/RULING-2026-12-12-rights-v2.md)
+ruling 2): its version resource's
+`OriginalFilename` or `InternalName`, and the interpreter entry points it
+imports or exports. This is a boundary between cooperating programs of one
 account (RIGHTS-R15).
 
 **[ASK-R15] The OA runtime refuses connector-bound answering.** An
@@ -895,7 +894,7 @@ read its kind names. An empty cursor returns every pending occurrence. The call 
 once when changes are ready, and otherwise waits at most `wait_ms`
 (0..30000) on the Book's change notifications; an expiry that falls due during
 the wait is stored and returned. Operator authorization (ASK-O1) is rechecked
-after every read and before changes return. A cursor older than the retained
+after every read and before changes return. A cursor behind the retained
 changes or from another host epoch reads `gap`, and the operator restarts with
 an empty cursor. `notification-operator@1` `Observe(cursor, wait_ms)` follows
 the same rules for notifications: it returns each changed occurrence as it
@@ -1144,8 +1143,8 @@ repeating the same option MUST replay `answered` with the original actor and
 time; every other terminal state MUST return `conflict`. An unshared choice or
 option, or a refused check, returns `forbidden`. There is no responder
 dismissal. `answered_by` is the bound answering program. Each recorded answer
-renews the enrollment through the rights holder's renew-only edit (RIGHTS-R16);
-a renewal failure leaves the recorded answer standing. The answer carries no
+checks the enrollment through the rights holder's edit (RIGHTS-R16); a failed
+check leaves the recorded answer standing. The answer carries no
 OA permission or policy effect, and there is no Undo: the application may have
 acted on it, and OA holds no effect to remove. Stop ends answering at the next
 check. A known limit: when the answerer itself started the work that led
@@ -1161,7 +1160,7 @@ pair stays open.
 program from the peer. A connector (ASK-R15), a program that runs foreign
 code (ASK-R7), an operator program, the runtime's own program or another
 account reads `forbidden` and admits nothing. A current enrollment reads
-`permitted` for an eligible direct program. Otherwise the decision of
+`permitted` for an eligible direct program. Otherwise the outcome of
 `abstraction.asks/question.answer` on `apps` is returned, and on
 `not_granted` the runtime admits its ordinary first-use question for that
 right (ASK-R2), presented in the native permission prompt. The caller check
@@ -1169,8 +1168,8 @@ follows preparation and precedes this callback. Only a refusal from the
 record check in `Answer` or `AnswerChoice` asks the same way after the Book
 edit releases.
 The question's tier is administrative (ASK-R6): the person answers it and no
-answerer can. Allow writes the enrollment the operator UI writes, with its
-30-day lapse (RIGHTS-R16, RIGHTS-O10); a script host, an operator program or
+answerer can. Allow writes the enrollment the operator UI writes
+(RIGHTS-R16, RIGHTS-O10); a script host, an operator program or
 the runtime named by an older question reads `invalid` there. Refuse writes
 nothing and is asked again only after ASK-R2's refuse interval; a lapsed or
 stopped enrollment is asked again as any lapsed Allow is. An earlier
@@ -1294,7 +1293,7 @@ that question for a folder. Tests: `TestBoxedAskersNeverShareTheImagesQuestions`
 `TestAQuestionAboutABoxNeedsTheHostsRecordedBox` (go/application), serve
 `TestBoxedCallerIsRefusedEveryOperatorVerb`,
 `TestABoxIsAFirstUseTargetThePersonAnswers`,
-`TestOnlyOAsLauncherAsksAboutARecordedBox`, monitor
+`TestOnlyOAsLauncherAsksAboutARecordedBox`, Panel
 `TestABoxFirstUsePopupNamesTheAppAndItsFolder`,
 `TestABoxFolderPopupNamesTheAppTheFolderAndWhereItApplies`,
 `TestActivityNamesABoxByItsPinnedDisplay`.
@@ -1715,7 +1714,7 @@ never an inferred refusal or approval by a person.
 | `AnswerQuestion`, `DismissQuestion` id and option | 1..128 UTF-8 bytes, no control character | ASK-O3, ASK-O4 |
 | `ReadAttributedQuestion` and `ReadQuestionAsker` id; `AnswerQuestionIfPending` id and option | 1..128 UTF-8 bytes, no control character | ASK-O7, ASK-O8 |
 | pending question lifetime | 15 minutes by default; a host may configure another positive value | ASK-A7 |
-| enrollment | 30 days after the last answer; Stop ends it | ASK-R5, RIGHTS-R16 |
+| enrollment | until Stop | ASK-R5, RIGHTS-R16 |
 | system-access `once` | claimed by the helper within 120 seconds of the answer | ASK-S1 |
 | recorded publisher subject | at most 256 UTF-8 bytes, no control or format character | ASK-A6 |
 | recorded program description and original file name | each at most 256 UTF-8 bytes, no control or format character | ASK-A6 |

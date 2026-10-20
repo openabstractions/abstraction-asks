@@ -21,6 +21,7 @@ var questionPresentations = map[string]PresentationFamily{
 	AgentEnrollmentKey:        PresentationConsent,
 	AgentUpdateKey:            PresentationConsent,
 	PairingKey:                PresentationPairingConsent,
+	PairedRunModelsKey:        PresentationQuestion,
 	"content.replace":         PresentationQuestion,
 	"rights.register":         PresentationQuestion,
 	BoxFolderChangeKey:        PresentationQuestion,

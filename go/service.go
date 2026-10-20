@@ -155,7 +155,7 @@ func (s *Service) ask(k *listen.Call, req Request) {
 		return
 	}
 	if asked {
-		slog.Info("pending", "id", r.ID, "text", r.Text)
+		logPending(r, req.Ask.Slots)
 	}
 	if r.Pending() {
 		if !req.Wait {
