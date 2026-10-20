@@ -97,6 +97,9 @@ func TestOperatorAnswerChoicePassesTheAnswerCheck(t *testing.T) {
 // selfPeer binds this process over a real connection.
 func selfPeer(t *testing.T) *identity.Peer {
 	t.Helper()
+	if runtime.GOOS == "darwin" {
+		t.Skip("Program process/path evidence is not implemented on macOS")
+	}
 	endpoint := listen.Endpoint(fmt.Sprintf("asks-self-peer-%d-%d", os.Getpid(), serial.Add(1)))
 	l, err := listen.ListenFramed(endpoint, listen.Program)
 	if err != nil {

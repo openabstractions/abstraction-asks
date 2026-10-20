@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"runtime"
 	"sync/atomic"
 	"testing"
 
@@ -17,6 +18,9 @@ import (
 )
 
 func TestResponderIdentityRefusalPrecedesPreparation(t *testing.T) {
+	if runtime.GOOS == "darwin" {
+		t.Skip("Program process/path evidence is not implemented on macOS")
+	}
 	b, _ := book(t)
 	endpoint := listen.Endpoint(fmt.Sprintf("responder-refusal-%d-%d", os.Getpid(), serial.Add(1)))
 	h, err := Listen(endpoint, b)
