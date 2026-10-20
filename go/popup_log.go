@@ -126,12 +126,16 @@ func (b *Book) logPopupShown(r Record, presenter string, at time.Time) {
 		"popup.presenter", presenter)
 }
 
-// popupOutcome words a settled outcome for the popup record.
-func popupOutcome(outcome string) string {
+// popupOutcome words a settled outcome for r's popup record. An Allow takes
+// the question's own word for its button.
+func popupOutcome(r Record, outcome string) string {
 	switch outcome {
 	case SettledAllowedOnce:
 		return "allowed once"
 	case SettledAllowed:
+		if policy, ok := catalogue.QuestionPopupChoices(r.Key); ok && policy.Outcomes[r.Option] != "" {
+			return policy.Outcomes[r.Option]
+		}
 		return "allowed always"
 	case SettledDeclined, SettledBlocked:
 		return "refused"

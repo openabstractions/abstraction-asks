@@ -27,6 +27,9 @@ type PopupChoicePolicy struct {
 	Labels        map[string]string
 	DefaultOption string
 	CloseLabel    string
+	// Outcomes words the settled popup record for an affirmative option
+	// whose Allow is not lasting.
+	Outcomes map[string]string
 }
 
 // QuestionPopupChoices reads the native button policy for the catalogue
@@ -51,9 +54,23 @@ func QuestionPopupChoices(key string) (PopupChoicePolicy, bool) {
 		return PopupChoicePolicy{Labels: map[string]string{"install": "Install", "not_now": "Not now"}, DefaultOption: "not_now"}, true
 	case MessagesFullToolsKey:
 		// S5 ruling, 2026-11-22: the buttons are the ruling's words.
-		return PopupChoicePolicy{Labels: map[string]string{"allow": "Allow for this conversation", "not_now": "Not now"}, DefaultOption: "not_now"}, true
+		return PopupChoicePolicy{Labels: map[string]string{"allow": "Allow for this conversation", "not_now": "Not now"}, DefaultOption: "not_now", Outcomes: map[string]string{"allow": "allowed for this conversation"}}, true
 	}
 	return PopupChoicePolicy{}, false
+}
+
+// messagesFullToolsHeading words the full-tools question, naming each chat
+// whose title is known and leaving out one that has none.
+func messagesFullToolsHeading(sender, senderChat, receiver, receiverChat string) string {
+	heading := "Let " + sender + "'s messages"
+	if chat := strings.TrimSpace(senderChat); chat != "" {
+		heading += " (chat '" + chat + "')"
+	}
+	heading += " use all of " + receiver + "'s tools in this conversation"
+	if chat := strings.TrimSpace(receiverChat); chat != "" {
+		heading += " (chat '" + chat + "')"
+	}
+	return heading + "?"
 }
 
 // QuestionPresentation words the popup of a question whose catalogue entry
@@ -84,13 +101,14 @@ func QuestionPresentation(key, asker string, slots map[string]string) (QuestionV
 			Details: strings.Join(append([]string{"Program: " + slots["program"], "Action: " + slots["action"], "Resource: " + slots["resource"]}, request()...), "\n"),
 		}, true
 	case MessagesFullToolsKey:
-		if !has("sender", "receiver", "receiverchat", "senderchat", "code", "until") {
+		if !has("sender", "receiver", "code", "until") {
 			return QuestionView{}, false
 		}
 		// Ruling 2026-11-28 (s5-promotion, 4): the question names both
-		// chats, so the person can tell which conversation it is.
+		// chats, so the person can tell which conversation it is. A chat
+		// whose title is unknown is left out.
 		return QuestionView{
-			Heading: "Let " + slots["sender"] + "'s messages (chat '" + slots["senderchat"] + "') use all of " + slots["receiver"] + "'s tools in this conversation (chat '" + slots["receiverchat"] + "')?",
+			Heading: messagesFullToolsHeading(slots["sender"], slots["senderchat"], slots["receiver"], slots["receiverchat"]),
 			Details: strings.Join(request(), "\n"),
 		}, true
 	case EngineInstallKey:

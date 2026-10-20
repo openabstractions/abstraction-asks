@@ -159,9 +159,8 @@ func ProgramReviewPresentation(slots map[string]string) (title, instruction, det
 	// one body sentence, and the file facts behind Show details.
 	if len(f.Targets) == 1 && f.Targets[0].Cause == ProgramReviewUnsignedChanged {
 		target := f.Targets[0]
-		return "Use the changed program for " + target.Title + "?",
-			"Allow OpenAbstractions to use this file if you updated the program yourself.",
-			"Program: " + target.Program + "\nCurrent file SHA-256: " + target.Image, nil
+		return target.Title + " was changed. Let it keep its permissions?", "",
+			"Folder: " + programReviewFolder(target.Program) + "\nOpenAbstractions cannot check who made the new version", nil
 	}
 	if len(f.Targets) == 1 && f.Targets[0].Cause == programReviewMovePending {
 		target := f.Targets[0]

@@ -67,6 +67,49 @@ func TestPopupShownAndResolvedRecordsCarryRenderedText(t *testing.T) {
 	}
 }
 
+// The resolved record words an Allow as the button that was pressed: a
+// conversation's full tools last for that conversation, a lasting Allow
+// always.
+func TestPopupResolvedWordsThePressedAllow(t *testing.T) {
+	for _, c := range []struct {
+		name, key, requestKey, option, want string
+		slots                               map[string]string
+	}{
+		{"full tools", MessagesFullToolsKey, "full-tools", "allow", "allowed for this conversation",
+			map[string]string{"sender": "Claude", "receiver": "OpenCode", "senderchat": "chat a", "receiverchat": "chat b", "code": "a1b2c3d4", "until": "later"}},
+		{"lasting allow", "download.reach", "reach", "allow", "allowed always", map[string]string{"host": "example.com"}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			var buf bytes.Buffer
+			previous := slog.Default()
+			slog.SetDefault(slog.New(slog.NewJSONHandler(&buf, nil)))
+			defer slog.SetDefault(previous)
+
+			b, err := LoadApplicationBook(filepath.Join(t.TempDir(), "book.json"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			record, outcome, err := b.AskApplicationAs("runtime", filepath.Join(t.TempDir(), "openabstractions.exe"), c.requestKey, c.key, c.slots, listen.Seen{}, Publisher{})
+			if err != nil || outcome != "pending" {
+				t.Fatal(outcome, err)
+			}
+			if _, outcome, err := b.AnswerApplication(record.ID, c.option); err != nil || outcome != "answered" {
+				t.Fatal(outcome, err)
+			}
+			got := ""
+			for _, line := range strings.Split(strings.TrimSpace(buf.String()), "\n") {
+				var r map[string]any
+				if json.Unmarshal([]byte(line), &r) == nil && r["question.id"] == record.ID && r["msg"] == "asks.popup.resolved" {
+					got, _ = r["popup.outcome"].(string)
+				}
+			}
+			if got != c.want {
+				t.Fatalf("popup.outcome = %q, want %q", got, c.want)
+			}
+		})
+	}
+}
+
 func TestPendingRecordMasksSecretSlots(t *testing.T) {
 	var buf bytes.Buffer
 	previous := slog.Default()

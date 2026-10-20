@@ -397,7 +397,8 @@ since a refusal means its permit no longer holds, revoked or expired. An
 Operator failures keep the answer for explicit Retry or Dismiss unless the
 first-use release rule above applies. Historical unmarked operator Allows
 retain Retry/Dismiss behavior. The operator's own durable receipt establishes
-completion. A `refuse` means "not this time"
+completion. An explicit Retry is a new decision: it replaces the targets'
+rules as they stand at that moment. A `refuse` means "not this time"
 and is asked again once 10 minutes have passed since it was answered, so a
 person is asked at most that often per program and question. A `never`
 stands as its deny rule and is never asked again. The refusal that leads to
@@ -867,9 +868,14 @@ decisions/RULING-2026-11-28-s5-promotion.md): "Let {sender}'s messages (chat
 '{senderchat}') use all of {receiver}'s tools in this conversation (chat
 '{receiverchat}')?" with Allow for this conversation (`allow`) and Not now
 (`not_now`), OS-like consent, runtime-bound. `PersonOnly` holds for it, so no
-responder lists, answers or is woken for it. The runtime acts only on an
-operator Allow on that exact occurrence, and the answer writes no Rights
-rule.
+responder lists, answers or is woken for it. One question is open per chat
+pair; a caller gets only its own question's id. Questions appear one popup at
+a time, at most four open per receiving program and 16 per account; at a
+limit the call answers pending without a question id. Not now, including
+closing the popup, pauses that chat pair for ten minutes; an unanswered
+question starts no pause and the next need asks again. The runtime acts only
+on an operator Allow on that exact occurrence, and the answer writes no
+Rights rule.
 The runtime-only question `engine.install` comes before the runtime declares
 a Catalog engine package whose publisher is not OpenAbstractions (ruling
 46.4, batch-2 ruling 4.1 of 2026-12-05): "Install the {engine} engine from
@@ -1233,7 +1239,7 @@ The sentence lists only captured registered member titles, including its restart
 instruction. A member-name discovery read recovers the retained occurrence before
 an updated file can regain enrollment; it admits no question or consent.
 
-**[ASK-R12] A kept agent connection is maintained under its original Keep.** A batch that only updates connection programs the person already kept through `application.agent_enrollment` MUST NOT admit an `application.agent_update` occurrence when every member satisfies all of these, as Applications captures them: the same account, binding, enrollment revision and old file identity; staged bytes held from the authenticated installed OA source with the same publisher and release channel; no downgrade; and declared rights, needs and capabilities that are a subset of the kept registration's. That batch commits under the retained Keep provenance. Any other batch — a widening, a new or different program, a foreign profile, a downgrade, or a revoked, disabled or replaced enrollment — MUST use the person's Update under ASK-R11. Maintenance synthesizes no Asks answer and copies no resource or responder grant. The first connection of an agent remains one `SetAgentEnrollment` Keep for one agent. Applications posts one completion notification from the Commit evidence and offers Undo to the prior version while its bytes are retained (CONV-U1). An unsigned helper's staged bytes are held from the installed OA source when they equal the installation's own `tools` copy, hashed and read through one held handle, in a folder that only SYSTEM, Administrators and TrustedInstaller can change. Its declaration is read from those bytes and compared with the kept image's declaration, read from the kept image's own bytes when the Keep recorded none. An image without the release resource declares nothing. No version order applies to unsigned bytes. A Keep recorded before release facts, or a person's answered Update, is the retained provenance (architect ruling 2026-11-11).
+**[ASK-R12] A kept agent connection is maintained under its original Keep.** A batch that only updates connection programs the person already kept through `application.agent_enrollment` MUST NOT admit an `application.agent_update` occurrence when every member satisfies all of these, as Applications captures them: the same account, binding, enrollment revision and old file identity; staged bytes held from the authenticated installed OA source with the same publisher and release channel; no downgrade; and declared rights, needs and capabilities that are a subset of the kept registration's. That batch commits under the retained Keep provenance. Any other batch — a widening, a new or different program, a foreign profile, a downgrade, or a revoked, disabled or replaced enrollment — MUST use the person's Update under ASK-R11. Maintenance synthesizes no Asks answer and copies no resource or responder grant. The first connection of an agent remains one `SetAgentEnrollment` Keep for one agent. Applications posts one completion notification from the Commit evidence and offers Undo to the prior version while its bytes are retained (CONV-U1). An unsigned helper's staged bytes are held from the installed OA source when they equal the installation's own `tools` copy, hashed and read through one held handle, in a folder that only SYSTEM, Administrators and TrustedInstaller can change. Its declaration is read from those bytes and compared with the kept image's declaration, read from the kept image's own bytes when the Keep recorded none. An image without the release resource declares nothing. No version order applies to unsigned bytes. A Keep recorded before release facts, or a person's answered Update, is the retained provenance (architect ruling 2026-11-11). The enrollment identity belongs to the app place and ends at removal.
 
 **[ASK-R13] One question per app for its kept connection program.** When a
 first-use action decides `not_granted` for a kept connection program of a

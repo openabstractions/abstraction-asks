@@ -100,7 +100,7 @@ func diffQuestions(f *book, ids map[string]bool, pending map[string]Record, expi
 // emit runs the events for one stored edit.
 func (b *Book) emit(changes questionChanges) {
 	for _, s := range changes.settled {
-		b.logPopupResolved(s.record, popupOutcome(s.outcome), b.clock())
+		b.logPopupResolved(s.record, popupOutcome(s.record, s.outcome), b.clock())
 	}
 	if b.events.Raised != nil {
 		for _, r := range changes.raised {

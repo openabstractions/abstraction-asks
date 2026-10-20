@@ -376,6 +376,10 @@ func (q Question) Render(a Ask) (string, error) {
 	if len(missing) > 0 {
 		return "", fmt.Errorf("%w %s not given", ErrBadSlot, strings.Join(missing, ", "))
 	}
+	if q.Key == MessagesFullToolsKey {
+		return messagesFullToolsHeading(slots["sender"], slots["senderchat"], slots["receiver"], slots["receiverchat"]) +
+			" Request " + slots["code"] + " expires " + slots["until"] + ".", nil
+	}
 	return text, nil
 }
 

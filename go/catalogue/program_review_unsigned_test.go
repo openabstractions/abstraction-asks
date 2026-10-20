@@ -10,17 +10,17 @@ func unsignedReviewTarget() ProgramReviewTarget {
 		Image: strings.Repeat("a", 64), Spec: strings.Repeat("b", 64), Cause: ProgramReviewUnsignedChanged, Supported: true, Title: "ComfyUI"}
 }
 
-// The review of a changed unsigned program names that one program by the
-// title the person kept, offers Keep and Not now, and shows its path only in
-// the details.
+// The review of a changed unsigned program asks whether the app may keep its
+// permissions, offers Allow and Don't allow, and shows the folder and the
+// sentence about the unverifiable signature in the details.
 func TestUnsignedProgramReviewWordsAndOptions(t *testing.T) {
 	slots, err := ProgramReviewSlots(ProgramReviewFacts{Targets: []ProgramReviewTarget{unsignedReviewTarget()}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	title, instruction, details, err := ProgramReviewPresentation(slots)
-	if err != nil || title != "Use the changed program for ComfyUI?" || instruction != "Allow OpenAbstractions to use this file if you updated the program yourself." ||
-		details != `Program: C:\Users\person\OAComfy\launch-helper.exe`+"\nCurrent file SHA-256: "+strings.Repeat("a", 64) {
+	if err != nil || title != "ComfyUI was changed. Let it keep its permissions?" || instruction != "" ||
+		details != `Folder: C:\Users\person\OAComfy`+"\nOpenAbstractions cannot check who made the new version" {
 		t.Fatalf("%q %q %q %v", title, instruction, details, err)
 	}
 	if options := ProgramReviewOptions(slots); len(options) != 2 || options[0] != "keep" || options[1] != "not_now" {
