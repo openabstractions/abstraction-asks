@@ -215,7 +215,7 @@ func (h *Host) Serve(ctx context.Context) error {
 						responderReceiver{receiver: receiver{host: h, call: call}, ctx: call.WaitContext()},
 					}})
 				}
-				reply, e = wire.ServeEndpoint(call.Frame, "openabstractions", "", services...)
+				reply, e = wire.ServeEndpointContext(listen.CallContext(call), call.Frame, "openabstractions", "", services...)
 				if e == nil {
 					e = call.Reply(reply)
 				}

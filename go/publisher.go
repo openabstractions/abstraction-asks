@@ -1,7 +1,10 @@
 package asks
 
 import (
+	"encoding/json"
+
 	"github.com/openabstractions/abstraction-asks/go/typedpermission"
+	rights "github.com/openabstractions/abstraction-rights/go"
 
 	identity "github.com/openabstractions/abstraction-identity"
 )
@@ -16,6 +19,22 @@ type Publisher struct {
 	Trusted      bool
 	Description  string
 	OriginalName string
+	// Image is the requesting program's image at admission
+	// (rights.ObserveAsker). A first-use question's record keeps it for the
+	// Allow to pin; it is never on the wire.
+	Image *rights.AskerImage
+}
+
+// MarshalJSON saves the signer evidence without Image, so the records that
+// keep a Publisher open in releases whose strict readers know only the signer
+// fields. Image stays readable, so a record saved with it still opens.
+func (p Publisher) MarshalJSON() ([]byte, error) {
+	return json.Marshal(struct {
+		Subject      string
+		Trusted      bool
+		Description  string
+		OriginalName string
+	}{p.Subject, p.Trusted, p.Description, p.OriginalName})
 }
 
 // CodePublisher is the publisher evidence of a platform code verification.
@@ -30,7 +49,14 @@ func CodePublisher(code identity.Code) Publisher {
 // recorded is the publisher as the Book keeps it: each string bounded, and the
 // version resource only beside a trusted signature.
 func (p Publisher) recorded() Publisher {
-	return Publisher(typedpermission.RecordPublisher(typedpermission.Publisher(p)))
+	r := typedpermission.RecordPublisher(typedpermission.Publisher{Subject: p.Subject, Trusted: p.Trusted, Description: p.Description,
+		OriginalName: p.OriginalName})
+	out := Publisher{Subject: r.Subject, Trusted: r.Trusted, Description: r.Description, OriginalName: r.OriginalName}
+	if p.Image.Valid() {
+		image := *p.Image
+		out.Image = &image
+	}
+	return out
 }
 func validRecordedPublisher(r *Record) bool {
 	p := Publisher{Subject: r.Publisher, Trusted: r.PublisherTrusted, Description: r.ProgramDescription, OriginalName: r.ProgramOriginalName}

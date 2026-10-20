@@ -221,7 +221,7 @@ func TestApplicationVersion7Migration(t *testing.T) {
 		t.Fatal("an earlier choice gains no attribution", attributed, err)
 	}
 	downgraded := bytes.Replace(migrated, []byte(`"`+ApplicationProfile+`"`), []byte(`"asks-application@6"`), 1)
-	if _, err := decodeApplication(downgraded); err == nil {
+	if !decidesNothing(downgraded) {
 		t.Fatal("version 6 must refuse shared-choice fields")
 	}
 }

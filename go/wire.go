@@ -5,6 +5,7 @@ import (
 
 	wire "github.com/openabstractions/abstraction-asks/go/abstraction/asks/api"
 	"github.com/openabstractions/abstraction-identity/listen"
+	rights "github.com/openabstractions/abstraction-rights/go"
 )
 
 const (
@@ -92,6 +93,11 @@ type Record struct {
 	// Content is immutable display data retained by the versioned application
 	// Book. Nil explicitly means it was not retained, including legacy rows.
 	Content *wire.CatalogueContent `json:"content,omitempty"`
+	// AskerImage is the requesting program's image at admission
+	// (Publisher.Image), kept by the Book for the Allow to pin. Only the first
+	// admission sets it; a later caller joining the question leaves it. No wire
+	// projection carries it.
+	AskerImage *rights.AskerImage `json:"asker_image,omitempty"`
 	// Set only after canonical @1/@2 decoding; never serialized or caller supplied.
 	legacyPermission bool
 }

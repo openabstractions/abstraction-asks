@@ -266,7 +266,7 @@ func TestTypedPermissionResponderProfileAndLegacyIsolation(t *testing.T) {
 		t.Fatal(err)
 	}
 	old := strings.Replace(string(raw), ApplicationProfile, shareApplicationProfile, 1)
-	if _, err := decodeApplication([]byte(old)); err == nil {
+	if !decidesNothing([]byte(old)) {
 		t.Fatal("old profile accepted typed responder")
 	}
 	var stored book
@@ -278,7 +278,7 @@ func TestTypedPermissionResponderProfileAndLegacyIsolation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := decodeApplication(broken); err == nil {
+	if !decidesNothing(broken) {
 		t.Fatal("typed responder lost actor")
 	}
 }

@@ -60,3 +60,25 @@ func TestUnsignedProgramReviewFactsAreBounded(t *testing.T) {
 		t.Fatal(title)
 	}
 }
+
+// The same maker's script runner swapped in is named by its product, never
+// as someone else; the slot needs the maker and excludes another signer.
+func TestSameMakerScriptRunnerSentence(t *testing.T) {
+	facts := ProgramReviewFacts{Targets: []ProgramReviewTarget{unsignedReviewTarget()}, MadeBy: "Example Ltd", NewProduct: "Example Shell"}
+	slots, err := ProgramReviewSlots(facts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _, details, err := ProgramReviewPresentation(slots)
+	if err != nil || details != `Folder: C:\Users\person\OAComfy`+"\nComfyUI was replaced by Example Ltd's Example Shell, a program that can run other scripts." {
+		t.Fatalf("%q %v", details, err)
+	}
+	for _, bad := range []ProgramReviewFacts{
+		{Targets: facts.Targets, NewProduct: "Example Shell"},
+		{Targets: facts.Targets, MadeBy: "Example Ltd", NowSignedBy: "Other Inc", NewProduct: "Example Shell"},
+	} {
+		if _, err := ProgramReviewSlots(bad); err == nil {
+			t.Fatalf("accepted %+v", bad)
+		}
+	}
+}

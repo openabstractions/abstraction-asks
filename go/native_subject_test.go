@@ -175,13 +175,13 @@ func TestNativeApplicationProfileProvenanceValidation(t *testing.T) {
 	f.Profile = "asks-application@11"
 	dropCatalogueContent(&f)
 	old, _ := json.Marshal(f)
-	if _, e = decodeApplication(old); e == nil {
+	if !decidesNothing(old) {
 		t.Fatal("legacy profile accepted native provenance")
 	}
 	f.Profile = ApplicationProfile
 	f.Admissions[0].NativeOwner.Subject.Account = "another-account"
 	bad, _ := json.Marshal(f)
-	if _, e = decodeApplication(bad); e == nil {
+	if !decidesNothing(bad) {
 		t.Fatal("mismatched provenance accepted")
 	}
 }

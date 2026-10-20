@@ -98,7 +98,7 @@ func TestTheBookRecordsTheAnswererOfAResponderAnswer(t *testing.T) {
 	if err := os.WriteFile(path, []byte(forged), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := LoadApplicationBook(path); err == nil {
+	if !decidesNothing([]byte(forged)) {
 		t.Fatal("an answerer beside an operator's answer was accepted")
 	}
 }

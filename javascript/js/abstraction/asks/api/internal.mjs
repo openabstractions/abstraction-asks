@@ -6,11 +6,28 @@ const HEX = "0123456789abcdef";
 const ENC = new TextEncoder();
 const SHORT = { 0x22: '\\"', 0x5c: "\\\\", 0x08: "\\b", 0x0c: "\\f", 0x0a: "\\n", 0x0d: "\\r", 0x09: "\\t" };
 
+// Out writes into one growing byte buffer; b is a view of the bytes written.
 class Out {
-  constructor() { this.b = []; }
-  byte(c) { this.b.push(c); }
-  ascii(s) { for (let i = 0; i < s.length; i++) this.b.push(s.charCodeAt(i)); }
-  bytes() { return Uint8Array.from(this.b); }
+  constructor() { this.buf = new Uint8Array(256); this.n = 0; }
+  get b() { return this.buf.subarray(0, this.n); }
+  room(k) {
+    if (this.n + k <= this.buf.length) return;
+    let size = this.buf.length * 2;
+    while (size < this.n + k) size *= 2;
+    const grown = new Uint8Array(size);
+    grown.set(this.buf.subarray(0, this.n));
+    this.buf = grown;
+  }
+  byte(c) { this.room(1); this.buf[this.n++] = c; }
+  ascii(s) { this.room(s.length); for (let i = 0; i < s.length; i++) this.buf[this.n++] = s.charCodeAt(i); }
+  // utf8 writes s as UTF-8 and returns the offset where it starts.
+  utf8(s) {
+    this.room(s.length * 3);
+    const at = this.n;
+    this.n += ENC.encodeInto(s, this.buf.subarray(at)).written;
+    return at;
+  }
+  bytes() { return this.buf.slice(0, this.n); }
 }
 
 function escByte(out, c) {
@@ -79,7 +96,14 @@ function rawmap(out, m, depth) {
 
 function esc(out, s) {
   out.byte(0x22);
-  for (const c of ENC.encode(s)) escByte(out, c);
+  const at = out.utf8(s), end = out.n;
+  let i = at;
+  while (i < end) { const c = out.buf[i]; if (c < 0x20 || c === 0x22 || c === 0x5c) break; i++; }
+  if (i < end) {
+    const rest = out.buf.slice(i, end);
+    out.n = i;
+    for (const c of rest) escByte(out, c);
+  }
   out.byte(0x22);
 }
 
@@ -3655,6 +3679,8 @@ export function encode(v) {
 
 // A BOM inside a JSON string is data, not a stream signature.
 const DEC = new TextDecoder("utf-8", {ignoreBOM: true});
+// STRICT refuses every byte sequence that is not well-formed UTF-8.
+const STRICT = new TextDecoder("utf-8", {ignoreBOM: true, fatal: true});
 const DEPTH_LIMIT = 64;
 const I64_DIGITS = 19;
 const UNESCAPE = { 0x22: 0x22, 0x5c: 0x5c, 0x2f: 0x2f, 0x62: 0x08, 0x66: 0x0c, 0x6e: 0x0a, 0x72: 0x0d, 0x74: 0x09 };
@@ -3699,7 +3725,7 @@ function validUtf8(b) {
 }
 
 class Reader {
-  constructor(buf) { this.buf = buf; this.pos = 0; this.depth = 0; this.limit = DEPTH_LIMIT; }
+  constructor(buf) { this.buf = buf; this.pos = 0; this.depth = 0; this.limit = DEPTH_LIMIT; this.proven = 0; this.provenEnd = 0; }
 
   refuse(word) { return new Refusal(word, this.pos); }
 
@@ -3717,7 +3743,22 @@ class Reader {
   string() {
     if (this.at() !== 0x22) throw this.refuse("wrong_type");
     this.pos++;
-    const out = [];
+    // A run without escapes or control bytes decodes in place.
+    const start = this.pos;
+    let end = start;
+    while (end < this.buf.length) {
+      const c = this.buf[end];
+      if (c === 0x22 || c === 0x5c || c < 0x20) break;
+      end++;
+    }
+    if (end < this.buf.length && this.buf[end] === 0x22) {
+      let text;
+      try { text = STRICT.decode(this.buf.subarray(start, end)); } catch { this.pos = end + 1; throw this.refuse("bad_string"); }
+      this.pos = end + 1;
+      return text;
+    }
+    const out = Array.from(this.buf.subarray(start, end));
+    this.pos = end;
     for (;;) {
       if (this.pos >= this.buf.length) throw this.refuse("malformed");
       const c = this.buf[this.pos];
@@ -11119,7 +11160,9 @@ function _serviceCheck(kind, value, depth = 0) {
   let valid = false;
   if (kind === "string") {
     valid = typeof value === "string";
-    if (valid) for (const ch of value) {
+    if (valid && typeof value.isWellFormed === "function") {
+      if (!value.isWellFormed()) throw new Refusal("bad_string", 0);
+    } else if (valid) for (const ch of value) {
       const cp = ch.codePointAt(0);
       if (cp >= 0xd800 && cp <= 0xdfff) throw new Refusal("bad_string", 0);
     }
@@ -11310,14 +11353,16 @@ function _serviceRequest(service, method, argumentsBytes, timeoutMs) {
   },0);
 }
 
-function _serviceExchange(transport, frame, service, method, argumentsBytes) {
+// The frame is encoded once. Its arguments were checked before encoding;
+// the receiver decodes them.
+function _serviceExchange(transport, service, method, argumentsBytes) {
+  const frame = _serviceRequest(service, method, argumentsBytes);
   const timedExchange = transport.exchangeFrameTimed;
   if (typeof timedExchange !== "function") return transport.exchangeFrame(frame);
   const timed = _serviceRequest(service, method, argumentsBytes, 0n);
-  const decoded = _serviceDecode(readOAServiceFrame, timed, 0);
   // The generated depth-zero writer ends its last member with 0, LF, and }.
   const at = timed.length - 3;
-  if (decoded.timeoutMs !== 0n || timed[at] !== 0x30 || timed[at+1] !== 0x0a || timed[at+2] !== 0x7d) {
+  if (timed[at] !== 0x30 || timed[at+1] !== 0x0a || timed[at+2] !== 0x7d) {
     throw new Refusal("malformed", Math.max(0,at));
   }
   return timedExchange.call(transport, frame, timed.subarray(0,at), timed.subarray(at+1));
@@ -11343,9 +11388,7 @@ export class QuestionApplicationClient {
     _args.question = question;
     _serviceCheck("OAQuestionApplicationAskArguments", _args);
     const _payload = _serviceEncode(writeOAQuestionApplicationAskArguments, _args, 1);
-    _serviceDecode(readOAQuestionApplicationAskArguments, _payload, 1);
-    const _request = _serviceRequest("abstraction.asks/application@1", "Ask", _payload);
-    const _frame = await _serviceExchange(this._transport, _request, "abstraction.asks/application@1", "Ask", _payload);
+    const _frame = await _serviceExchange(this._transport, "abstraction.asks/application@1", "Ask", _payload);
     const _reply = _serviceResponse(_frame, "abstraction.asks/application@1", "Ask");
     const _result = _serviceDecode(readOAQuestionApplicationAskResult, _reply, 1);
     if ((_result.value.outcome === "pending" || _result.value.outcome === "answered") !== (_result.value.answer !== undefined && _result.value.answer !== null)) throw new ServiceError("invalid_result", "");
@@ -11358,9 +11401,7 @@ export class QuestionApplicationClient {
     _args.waitMs = waitMs;
     _serviceCheck("OAQuestionApplicationObserveArguments", _args);
     const _payload = _serviceEncode(writeOAQuestionApplicationObserveArguments, _args, 1);
-    _serviceDecode(readOAQuestionApplicationObserveArguments, _payload, 1);
-    const _request = _serviceRequest("abstraction.asks/application@1", "Observe", _payload);
-    const _frame = await _serviceExchange(this._transport, _request, "abstraction.asks/application@1", "Observe", _payload);
+    const _frame = await _serviceExchange(this._transport, "abstraction.asks/application@1", "Observe", _payload);
     const _reply = _serviceResponse(_frame, "abstraction.asks/application@1", "Observe");
     const _result = _serviceDecode(readOAQuestionApplicationObserveResult, _reply, 1);
     if ((_result.value.outcome === "pending" || _result.value.outcome === "answered") !== (_result.value.answer !== undefined && _result.value.answer !== null)) throw new ServiceError("invalid_result", "");
@@ -11377,9 +11418,7 @@ export class QuestionOperatorClient {
     _args.id = id;
     _serviceCheck("OAQuestionOperatorReadQuestionContentArguments", _args);
     const _payload = _serviceEncode(writeOAQuestionOperatorReadQuestionContentArguments, _args, 1);
-    _serviceDecode(readOAQuestionOperatorReadQuestionContentArguments, _payload, 1);
-    const _request = _serviceRequest("abstraction.asks/operator@1", "ReadQuestionContent", _payload);
-    const _frame = await _serviceExchange(this._transport, _request, "abstraction.asks/operator@1", "ReadQuestionContent", _payload);
+    const _frame = await _serviceExchange(this._transport, "abstraction.asks/operator@1", "ReadQuestionContent", _payload);
     const _reply = _serviceResponse(_frame, "abstraction.asks/operator@1", "ReadQuestionContent");
     const _result = _serviceDecode(readOAQuestionOperatorReadQuestionContentResult, _reply, 1);
     return _result.value;
@@ -11391,9 +11430,7 @@ export class QuestionOperatorClient {
     _args.limit = limit;
     _serviceCheck("OAQuestionOperatorListAnswerContentsArguments", _args);
     const _payload = _serviceEncode(writeOAQuestionOperatorListAnswerContentsArguments, _args, 1);
-    _serviceDecode(readOAQuestionOperatorListAnswerContentsArguments, _payload, 1);
-    const _request = _serviceRequest("abstraction.asks/operator@1", "ListAnswerContents", _payload);
-    const _frame = await _serviceExchange(this._transport, _request, "abstraction.asks/operator@1", "ListAnswerContents", _payload);
+    const _frame = await _serviceExchange(this._transport, "abstraction.asks/operator@1", "ListAnswerContents", _payload);
     const _reply = _serviceResponse(_frame, "abstraction.asks/operator@1", "ListAnswerContents");
     const _result = _serviceDecode(readOAQuestionOperatorListAnswerContentsResult, _reply, 1);
     return _result.value;
@@ -11405,9 +11442,7 @@ export class QuestionOperatorClient {
     _args.limit = limit;
     _serviceCheck("OAQuestionOperatorListChoicesArguments", _args);
     const _payload = _serviceEncode(writeOAQuestionOperatorListChoicesArguments, _args, 1);
-    _serviceDecode(readOAQuestionOperatorListChoicesArguments, _payload, 1);
-    const _request = _serviceRequest("abstraction.asks/operator@1", "ListChoices", _payload);
-    const _frame = await _serviceExchange(this._transport, _request, "abstraction.asks/operator@1", "ListChoices", _payload);
+    const _frame = await _serviceExchange(this._transport, "abstraction.asks/operator@1", "ListChoices", _payload);
     const _reply = _serviceResponse(_frame, "abstraction.asks/operator@1", "ListChoices");
     const _result = _serviceDecode(readOAQuestionOperatorListChoicesResult, _reply, 1);
     return _result.value;
@@ -11418,9 +11453,7 @@ export class QuestionOperatorClient {
     _args.id = id;
     _serviceCheck("OAQuestionOperatorReadChoiceArguments", _args);
     const _payload = _serviceEncode(writeOAQuestionOperatorReadChoiceArguments, _args, 1);
-    _serviceDecode(readOAQuestionOperatorReadChoiceArguments, _payload, 1);
-    const _request = _serviceRequest("abstraction.asks/operator@1", "ReadChoice", _payload);
-    const _frame = await _serviceExchange(this._transport, _request, "abstraction.asks/operator@1", "ReadChoice", _payload);
+    const _frame = await _serviceExchange(this._transport, "abstraction.asks/operator@1", "ReadChoice", _payload);
     const _reply = _serviceResponse(_frame, "abstraction.asks/operator@1", "ReadChoice");
     const _result = _serviceDecode(readOAQuestionOperatorReadChoiceResult, _reply, 1);
     return _result.value;
@@ -11433,9 +11466,7 @@ export class QuestionOperatorClient {
     _args.ifPending = ifPending;
     _serviceCheck("OAQuestionOperatorAnswerChoiceArguments", _args);
     const _payload = _serviceEncode(writeOAQuestionOperatorAnswerChoiceArguments, _args, 1);
-    _serviceDecode(readOAQuestionOperatorAnswerChoiceArguments, _payload, 1);
-    const _request = _serviceRequest("abstraction.asks/operator@1", "AnswerChoice", _payload);
-    const _frame = await _serviceExchange(this._transport, _request, "abstraction.asks/operator@1", "AnswerChoice", _payload);
+    const _frame = await _serviceExchange(this._transport, "abstraction.asks/operator@1", "AnswerChoice", _payload);
     const _reply = _serviceResponse(_frame, "abstraction.asks/operator@1", "AnswerChoice");
     const _result = _serviceDecode(readOAQuestionOperatorAnswerChoiceResult, _reply, 1);
     return _result.value;
@@ -11446,9 +11477,7 @@ export class QuestionOperatorClient {
     _args.id = id;
     _serviceCheck("OAQuestionOperatorDismissChoiceArguments", _args);
     const _payload = _serviceEncode(writeOAQuestionOperatorDismissChoiceArguments, _args, 1);
-    _serviceDecode(readOAQuestionOperatorDismissChoiceArguments, _payload, 1);
-    const _request = _serviceRequest("abstraction.asks/operator@1", "DismissChoice", _payload);
-    const _frame = await _serviceExchange(this._transport, _request, "abstraction.asks/operator@1", "DismissChoice", _payload);
+    const _frame = await _serviceExchange(this._transport, "abstraction.asks/operator@1", "DismissChoice", _payload);
     const _reply = _serviceResponse(_frame, "abstraction.asks/operator@1", "DismissChoice");
     const _result = _serviceDecode(readOAQuestionOperatorDismissChoiceResult, _reply, 1);
     return _result.value;
@@ -11460,9 +11489,7 @@ export class QuestionOperatorClient {
     _args.limit = limit;
     _serviceCheck("OAQuestionOperatorListQuestionsArguments", _args);
     const _payload = _serviceEncode(writeOAQuestionOperatorListQuestionsArguments, _args, 1);
-    _serviceDecode(readOAQuestionOperatorListQuestionsArguments, _payload, 1);
-    const _request = _serviceRequest("abstraction.asks/operator@1", "ListQuestions", _payload);
-    const _frame = await _serviceExchange(this._transport, _request, "abstraction.asks/operator@1", "ListQuestions", _payload);
+    const _frame = await _serviceExchange(this._transport, "abstraction.asks/operator@1", "ListQuestions", _payload);
     const _reply = _serviceResponse(_frame, "abstraction.asks/operator@1", "ListQuestions");
     const _result = _serviceDecode(readOAQuestionOperatorListQuestionsResult, _reply, 1);
     return _result.value;
@@ -11474,9 +11501,7 @@ export class QuestionOperatorClient {
     _args.option = option;
     _serviceCheck("OAQuestionOperatorAnswerQuestionArguments", _args);
     const _payload = _serviceEncode(writeOAQuestionOperatorAnswerQuestionArguments, _args, 1);
-    _serviceDecode(readOAQuestionOperatorAnswerQuestionArguments, _payload, 1);
-    const _request = _serviceRequest("abstraction.asks/operator@1", "AnswerQuestion", _payload);
-    const _frame = await _serviceExchange(this._transport, _request, "abstraction.asks/operator@1", "AnswerQuestion", _payload);
+    const _frame = await _serviceExchange(this._transport, "abstraction.asks/operator@1", "AnswerQuestion", _payload);
     const _reply = _serviceResponse(_frame, "abstraction.asks/operator@1", "AnswerQuestion");
     const _result = _serviceDecode(readOAQuestionOperatorAnswerQuestionResult, _reply, 1);
     return _result.value;
@@ -11487,9 +11512,7 @@ export class QuestionOperatorClient {
     _args.id = id;
     _serviceCheck("OAQuestionOperatorRetireQuestionArguments", _args);
     const _payload = _serviceEncode(writeOAQuestionOperatorRetireQuestionArguments, _args, 1);
-    _serviceDecode(readOAQuestionOperatorRetireQuestionArguments, _payload, 1);
-    const _request = _serviceRequest("abstraction.asks/operator@1", "RetireQuestion", _payload);
-    const _frame = await _serviceExchange(this._transport, _request, "abstraction.asks/operator@1", "RetireQuestion", _payload);
+    const _frame = await _serviceExchange(this._transport, "abstraction.asks/operator@1", "RetireQuestion", _payload);
     const _reply = _serviceResponse(_frame, "abstraction.asks/operator@1", "RetireQuestion");
     const _result = _serviceDecode(readOAQuestionOperatorRetireQuestionResult, _reply, 1);
     return _result.value;
@@ -11500,9 +11523,7 @@ export class QuestionOperatorClient {
     _args.id = id;
     _serviceCheck("OAQuestionOperatorReadAttributedQuestionArguments", _args);
     const _payload = _serviceEncode(writeOAQuestionOperatorReadAttributedQuestionArguments, _args, 1);
-    _serviceDecode(readOAQuestionOperatorReadAttributedQuestionArguments, _payload, 1);
-    const _request = _serviceRequest("abstraction.asks/operator@1", "ReadAttributedQuestion", _payload);
-    const _frame = await _serviceExchange(this._transport, _request, "abstraction.asks/operator@1", "ReadAttributedQuestion", _payload);
+    const _frame = await _serviceExchange(this._transport, "abstraction.asks/operator@1", "ReadAttributedQuestion", _payload);
     const _reply = _serviceResponse(_frame, "abstraction.asks/operator@1", "ReadAttributedQuestion");
     const _result = _serviceDecode(readOAQuestionOperatorReadAttributedQuestionResult, _reply, 1);
     return _result.value;
@@ -11513,9 +11534,7 @@ export class QuestionOperatorClient {
     _args.id = id;
     _serviceCheck("OAQuestionOperatorReadChoiceDetailsArguments", _args);
     const _payload = _serviceEncode(writeOAQuestionOperatorReadChoiceDetailsArguments, _args, 1);
-    _serviceDecode(readOAQuestionOperatorReadChoiceDetailsArguments, _payload, 1);
-    const _request = _serviceRequest("abstraction.asks/operator@1", "ReadChoiceDetails", _payload);
-    const _frame = await _serviceExchange(this._transport, _request, "abstraction.asks/operator@1", "ReadChoiceDetails", _payload);
+    const _frame = await _serviceExchange(this._transport, "abstraction.asks/operator@1", "ReadChoiceDetails", _payload);
     const _reply = _serviceResponse(_frame, "abstraction.asks/operator@1", "ReadChoiceDetails");
     const _result = _serviceDecode(readOAQuestionOperatorReadChoiceDetailsResult, _reply, 1);
     return _result.value;
@@ -11526,9 +11545,7 @@ export class QuestionOperatorClient {
     _args.id = id;
     _serviceCheck("OAQuestionOperatorReadQuestionAskerArguments", _args);
     const _payload = _serviceEncode(writeOAQuestionOperatorReadQuestionAskerArguments, _args, 1);
-    _serviceDecode(readOAQuestionOperatorReadQuestionAskerArguments, _payload, 1);
-    const _request = _serviceRequest("abstraction.asks/operator@1", "ReadQuestionAsker", _payload);
-    const _frame = await _serviceExchange(this._transport, _request, "abstraction.asks/operator@1", "ReadQuestionAsker", _payload);
+    const _frame = await _serviceExchange(this._transport, "abstraction.asks/operator@1", "ReadQuestionAsker", _payload);
     const _reply = _serviceResponse(_frame, "abstraction.asks/operator@1", "ReadQuestionAsker");
     const _result = _serviceDecode(readOAQuestionOperatorReadQuestionAskerResult, _reply, 1);
     return _result.value;
@@ -11540,9 +11557,7 @@ export class QuestionOperatorClient {
     _args.option = option;
     _serviceCheck("OAQuestionOperatorAnswerQuestionIfPendingArguments", _args);
     const _payload = _serviceEncode(writeOAQuestionOperatorAnswerQuestionIfPendingArguments, _args, 1);
-    _serviceDecode(readOAQuestionOperatorAnswerQuestionIfPendingArguments, _payload, 1);
-    const _request = _serviceRequest("abstraction.asks/operator@1", "AnswerQuestionIfPending", _payload);
-    const _frame = await _serviceExchange(this._transport, _request, "abstraction.asks/operator@1", "AnswerQuestionIfPending", _payload);
+    const _frame = await _serviceExchange(this._transport, "abstraction.asks/operator@1", "AnswerQuestionIfPending", _payload);
     const _reply = _serviceResponse(_frame, "abstraction.asks/operator@1", "AnswerQuestionIfPending");
     const _result = _serviceDecode(readOAQuestionOperatorAnswerQuestionIfPendingResult, _reply, 1);
     return _result.value;
@@ -11554,9 +11569,7 @@ export class QuestionOperatorClient {
     _args.limit = limit;
     _serviceCheck("OAQuestionOperatorListAnswersArguments", _args);
     const _payload = _serviceEncode(writeOAQuestionOperatorListAnswersArguments, _args, 1);
-    _serviceDecode(readOAQuestionOperatorListAnswersArguments, _payload, 1);
-    const _request = _serviceRequest("abstraction.asks/operator@1", "ListAnswers", _payload);
-    const _frame = await _serviceExchange(this._transport, _request, "abstraction.asks/operator@1", "ListAnswers", _payload);
+    const _frame = await _serviceExchange(this._transport, "abstraction.asks/operator@1", "ListAnswers", _payload);
     const _reply = _serviceResponse(_frame, "abstraction.asks/operator@1", "ListAnswers");
     const _result = _serviceDecode(readOAQuestionOperatorListAnswersResult, _reply, 1);
     return _result.value;
@@ -11568,9 +11581,7 @@ export class QuestionOperatorClient {
     _args.waitMs = waitMs;
     _serviceCheck("OAQuestionOperatorObserveArguments", _args);
     const _payload = _serviceEncode(writeOAQuestionOperatorObserveArguments, _args, 1);
-    _serviceDecode(readOAQuestionOperatorObserveArguments, _payload, 1);
-    const _request = _serviceRequest("abstraction.asks/operator@1", "Observe", _payload);
-    const _frame = await _serviceExchange(this._transport, _request, "abstraction.asks/operator@1", "Observe", _payload);
+    const _frame = await _serviceExchange(this._transport, "abstraction.asks/operator@1", "Observe", _payload);
     const _reply = _serviceResponse(_frame, "abstraction.asks/operator@1", "Observe");
     const _result = _serviceDecode(readOAQuestionOperatorObserveResult, _reply, 1);
     return _result.value;
@@ -11594,9 +11605,7 @@ export class ChoiceApplicationClient {
     _args.request = request;
     _serviceCheck("OAChoiceApplicationAskArguments", _args);
     const _payload = _serviceEncode(writeOAChoiceApplicationAskArguments, _args, 1);
-    _serviceDecode(readOAChoiceApplicationAskArguments, _payload, 1);
-    const _request = _serviceRequest("abstraction.asks/application@2", "Ask", _payload);
-    const _frame = await _serviceExchange(this._transport, _request, "abstraction.asks/application@2", "Ask", _payload);
+    const _frame = await _serviceExchange(this._transport, "abstraction.asks/application@2", "Ask", _payload);
     const _reply = _serviceResponse(_frame, "abstraction.asks/application@2", "Ask");
     const _result = _serviceDecode(readOAChoiceApplicationAskResult, _reply, 1);
     return _result.value;
@@ -11608,9 +11617,7 @@ export class ChoiceApplicationClient {
     _args.waitMs = waitMs;
     _serviceCheck("OAChoiceApplicationObserveArguments", _args);
     const _payload = _serviceEncode(writeOAChoiceApplicationObserveArguments, _args, 1);
-    _serviceDecode(readOAChoiceApplicationObserveArguments, _payload, 1);
-    const _request = _serviceRequest("abstraction.asks/application@2", "Observe", _payload);
-    const _frame = await _serviceExchange(this._transport, _request, "abstraction.asks/application@2", "Observe", _payload);
+    const _frame = await _serviceExchange(this._transport, "abstraction.asks/application@2", "Observe", _payload);
     const _reply = _serviceResponse(_frame, "abstraction.asks/application@2", "Observe");
     const _result = _serviceDecode(readOAChoiceApplicationObserveResult, _reply, 1);
     return _result.value;
@@ -11623,9 +11630,7 @@ export class ChoiceApplicationClient {
     _args.ifPending = ifPending;
     _serviceCheck("OAChoiceApplicationAnswerArguments", _args);
     const _payload = _serviceEncode(writeOAChoiceApplicationAnswerArguments, _args, 1);
-    _serviceDecode(readOAChoiceApplicationAnswerArguments, _payload, 1);
-    const _request = _serviceRequest("abstraction.asks/application@2", "Answer", _payload);
-    const _frame = await _serviceExchange(this._transport, _request, "abstraction.asks/application@2", "Answer", _payload);
+    const _frame = await _serviceExchange(this._transport, "abstraction.asks/application@2", "Answer", _payload);
     const _reply = _serviceResponse(_frame, "abstraction.asks/application@2", "Answer");
     const _result = _serviceDecode(readOAChoiceApplicationAnswerResult, _reply, 1);
     return _result.value;
@@ -11636,9 +11641,7 @@ export class ChoiceApplicationClient {
     _args.requestRef = requestRef;
     _serviceCheck("OAChoiceApplicationDismissArguments", _args);
     const _payload = _serviceEncode(writeOAChoiceApplicationDismissArguments, _args, 1);
-    _serviceDecode(readOAChoiceApplicationDismissArguments, _payload, 1);
-    const _request = _serviceRequest("abstraction.asks/application@2", "Dismiss", _payload);
-    const _frame = await _serviceExchange(this._transport, _request, "abstraction.asks/application@2", "Dismiss", _payload);
+    const _frame = await _serviceExchange(this._transport, "abstraction.asks/application@2", "Dismiss", _payload);
     const _reply = _serviceResponse(_frame, "abstraction.asks/application@2", "Dismiss");
     const _result = _serviceDecode(readOAChoiceApplicationDismissResult, _reply, 1);
     return _result.value;
@@ -11650,9 +11653,7 @@ export class ChoiceApplicationClient {
     _args.assistantOptions = assistantOptions;
     _serviceCheck("OAChoiceApplicationShareChoiceArguments", _args);
     const _payload = _serviceEncode(writeOAChoiceApplicationShareChoiceArguments, _args, 1);
-    _serviceDecode(readOAChoiceApplicationShareChoiceArguments, _payload, 1);
-    const _request = _serviceRequest("abstraction.asks/application@2", "ShareChoice", _payload);
-    const _frame = await _serviceExchange(this._transport, _request, "abstraction.asks/application@2", "ShareChoice", _payload);
+    const _frame = await _serviceExchange(this._transport, "abstraction.asks/application@2", "ShareChoice", _payload);
     const _reply = _serviceResponse(_frame, "abstraction.asks/application@2", "ShareChoice");
     const _result = _serviceDecode(readOAChoiceApplicationShareChoiceResult, _reply, 1);
     return _result.value;
@@ -11664,9 +11665,7 @@ export class ChoiceApplicationClient {
     _args.answer = answer;
     _serviceCheck("OAChoiceApplicationAcknowledgeArguments", _args);
     const _payload = _serviceEncode(writeOAChoiceApplicationAcknowledgeArguments, _args, 1);
-    _serviceDecode(readOAChoiceApplicationAcknowledgeArguments, _payload, 1);
-    const _request = _serviceRequest("abstraction.asks/application@2", "Acknowledge", _payload);
-    const _frame = await _serviceExchange(this._transport, _request, "abstraction.asks/application@2", "Acknowledge", _payload);
+    const _frame = await _serviceExchange(this._transport, "abstraction.asks/application@2", "Acknowledge", _payload);
     const _reply = _serviceResponse(_frame, "abstraction.asks/application@2", "Acknowledge");
     const _result = _serviceDecode(readOAChoiceApplicationAcknowledgeResult, _reply, 1);
     return _result.value;
@@ -11683,9 +11682,7 @@ export class QuestionResponderClient {
     _args.limit = limit;
     _serviceCheck("OAQuestionResponderListAnswerableArguments", _args);
     const _payload = _serviceEncode(writeOAQuestionResponderListAnswerableArguments, _args, 1);
-    _serviceDecode(readOAQuestionResponderListAnswerableArguments, _payload, 1);
-    const _request = _serviceRequest("abstraction.asks/responder@1", "ListAnswerable", _payload);
-    const _frame = await _serviceExchange(this._transport, _request, "abstraction.asks/responder@1", "ListAnswerable", _payload);
+    const _frame = await _serviceExchange(this._transport, "abstraction.asks/responder@1", "ListAnswerable", _payload);
     const _reply = _serviceResponse(_frame, "abstraction.asks/responder@1", "ListAnswerable");
     const _result = _serviceDecode(readOAQuestionResponderListAnswerableResult, _reply, 1);
     return _result.value;
@@ -11697,9 +11694,7 @@ export class QuestionResponderClient {
     _args.option = option;
     _serviceCheck("OAQuestionResponderAnswerArguments", _args);
     const _payload = _serviceEncode(writeOAQuestionResponderAnswerArguments, _args, 1);
-    _serviceDecode(readOAQuestionResponderAnswerArguments, _payload, 1);
-    const _request = _serviceRequest("abstraction.asks/responder@1", "Answer", _payload);
-    const _frame = await _serviceExchange(this._transport, _request, "abstraction.asks/responder@1", "Answer", _payload);
+    const _frame = await _serviceExchange(this._transport, "abstraction.asks/responder@1", "Answer", _payload);
     const _reply = _serviceResponse(_frame, "abstraction.asks/responder@1", "Answer");
     const _result = _serviceDecode(readOAQuestionResponderAnswerResult, _reply, 1);
     return _result.value;
@@ -11711,9 +11706,7 @@ export class QuestionResponderClient {
     _args.limit = limit;
     _serviceCheck("OAQuestionResponderListChoicesArguments", _args);
     const _payload = _serviceEncode(writeOAQuestionResponderListChoicesArguments, _args, 1);
-    _serviceDecode(readOAQuestionResponderListChoicesArguments, _payload, 1);
-    const _request = _serviceRequest("abstraction.asks/responder@1", "ListChoices", _payload);
-    const _frame = await _serviceExchange(this._transport, _request, "abstraction.asks/responder@1", "ListChoices", _payload);
+    const _frame = await _serviceExchange(this._transport, "abstraction.asks/responder@1", "ListChoices", _payload);
     const _reply = _serviceResponse(_frame, "abstraction.asks/responder@1", "ListChoices");
     const _result = _serviceDecode(readOAQuestionResponderListChoicesResult, _reply, 1);
     return _result.value;
@@ -11723,9 +11716,7 @@ export class QuestionResponderClient {
     const _args = newOAQuestionResponderRequestAnsweringArguments();
     _serviceCheck("OAQuestionResponderRequestAnsweringArguments", _args);
     const _payload = _serviceEncode(writeOAQuestionResponderRequestAnsweringArguments, _args, 1);
-    _serviceDecode(readOAQuestionResponderRequestAnsweringArguments, _payload, 1);
-    const _request = _serviceRequest("abstraction.asks/responder@1", "RequestAnswering", _payload);
-    const _frame = await _serviceExchange(this._transport, _request, "abstraction.asks/responder@1", "RequestAnswering", _payload);
+    const _frame = await _serviceExchange(this._transport, "abstraction.asks/responder@1", "RequestAnswering", _payload);
     const _reply = _serviceResponse(_frame, "abstraction.asks/responder@1", "RequestAnswering");
     const _result = _serviceDecode(readOAQuestionResponderRequestAnsweringResult, _reply, 1);
     return _result.value;
@@ -11737,9 +11728,7 @@ export class QuestionResponderClient {
     _args.option = option;
     _serviceCheck("OAQuestionResponderAnswerChoiceArguments", _args);
     const _payload = _serviceEncode(writeOAQuestionResponderAnswerChoiceArguments, _args, 1);
-    _serviceDecode(readOAQuestionResponderAnswerChoiceArguments, _payload, 1);
-    const _request = _serviceRequest("abstraction.asks/responder@1", "AnswerChoice", _payload);
-    const _frame = await _serviceExchange(this._transport, _request, "abstraction.asks/responder@1", "AnswerChoice", _payload);
+    const _frame = await _serviceExchange(this._transport, "abstraction.asks/responder@1", "AnswerChoice", _payload);
     const _reply = _serviceResponse(_frame, "abstraction.asks/responder@1", "AnswerChoice");
     const _result = _serviceDecode(readOAQuestionResponderAnswerChoiceResult, _reply, 1);
     return _result.value;
@@ -11755,9 +11744,7 @@ export class PermissionApplicationClient {
     _args.request = request;
     _serviceCheck("OAPermissionApplicationRequestArguments", _args);
     const _payload = _serviceEncode(writeOAPermissionApplicationRequestArguments, _args, 1);
-    _serviceDecode(readOAPermissionApplicationRequestArguments, _payload, 1);
-    const _request = _serviceRequest("abstraction.asks/permission@1", "Request", _payload);
-    const _frame = await _serviceExchange(this._transport, _request, "abstraction.asks/permission@1", "Request", _payload);
+    const _frame = await _serviceExchange(this._transport, "abstraction.asks/permission@1", "Request", _payload);
     const _reply = _serviceResponse(_frame, "abstraction.asks/permission@1", "Request");
     const _result = _serviceDecode(readOAPermissionApplicationRequestResult, _reply, 1);
     if ((_result.value.outcome === "pending" || _result.value.outcome === "answered") !== (_result.value.answer !== undefined && _result.value.answer !== null)) throw new ServiceError("invalid_result", "");
@@ -11770,9 +11757,7 @@ export class PermissionApplicationClient {
     _args.waitMs = waitMs;
     _serviceCheck("OAPermissionApplicationObserveArguments", _args);
     const _payload = _serviceEncode(writeOAPermissionApplicationObserveArguments, _args, 1);
-    _serviceDecode(readOAPermissionApplicationObserveArguments, _payload, 1);
-    const _request = _serviceRequest("abstraction.asks/permission@1", "Observe", _payload);
-    const _frame = await _serviceExchange(this._transport, _request, "abstraction.asks/permission@1", "Observe", _payload);
+    const _frame = await _serviceExchange(this._transport, "abstraction.asks/permission@1", "Observe", _payload);
     const _reply = _serviceResponse(_frame, "abstraction.asks/permission@1", "Observe");
     const _result = _serviceDecode(readOAPermissionApplicationObserveResult, _reply, 1);
     if ((_result.value.outcome === "pending" || _result.value.outcome === "answered") !== (_result.value.answer !== undefined && _result.value.answer !== null)) throw new ServiceError("invalid_result", "");
@@ -11785,9 +11770,7 @@ export class PermissionApplicationClient {
     _args.waitMs = waitMs;
     _serviceCheck("OAPermissionApplicationObserveQuestionArguments", _args);
     const _payload = _serviceEncode(writeOAPermissionApplicationObserveQuestionArguments, _args, 1);
-    _serviceDecode(readOAPermissionApplicationObserveQuestionArguments, _payload, 1);
-    const _request = _serviceRequest("abstraction.asks/permission@1", "ObserveQuestion", _payload);
-    const _frame = await _serviceExchange(this._transport, _request, "abstraction.asks/permission@1", "ObserveQuestion", _payload);
+    const _frame = await _serviceExchange(this._transport, "abstraction.asks/permission@1", "ObserveQuestion", _payload);
     const _reply = _serviceResponse(_frame, "abstraction.asks/permission@1", "ObserveQuestion");
     const _result = _serviceDecode(readOAPermissionApplicationObserveQuestionResult, _reply, 1);
     return _result.value;
@@ -11804,9 +11787,7 @@ export class PermissionOperatorClient {
     _args.limit = limit;
     _serviceCheck("OAPermissionOperatorListPermissionsArguments", _args);
     const _payload = _serviceEncode(writeOAPermissionOperatorListPermissionsArguments, _args, 1);
-    _serviceDecode(readOAPermissionOperatorListPermissionsArguments, _payload, 1);
-    const _request = _serviceRequest("abstraction.asks/permission-operator@1", "ListPermissions", _payload);
-    const _frame = await _serviceExchange(this._transport, _request, "abstraction.asks/permission-operator@1", "ListPermissions", _payload);
+    const _frame = await _serviceExchange(this._transport, "abstraction.asks/permission-operator@1", "ListPermissions", _payload);
     const _reply = _serviceResponse(_frame, "abstraction.asks/permission-operator@1", "ListPermissions");
     const _result = _serviceDecode(readOAPermissionOperatorListPermissionsResult, _reply, 1);
     return _result.value;
@@ -11817,9 +11798,7 @@ export class PermissionOperatorClient {
     _args.id = id;
     _serviceCheck("OAPermissionOperatorReadPermissionDetailsArguments", _args);
     const _payload = _serviceEncode(writeOAPermissionOperatorReadPermissionDetailsArguments, _args, 1);
-    _serviceDecode(readOAPermissionOperatorReadPermissionDetailsArguments, _payload, 1);
-    const _request = _serviceRequest("abstraction.asks/permission-operator@1", "ReadPermissionDetails", _payload);
-    const _frame = await _serviceExchange(this._transport, _request, "abstraction.asks/permission-operator@1", "ReadPermissionDetails", _payload);
+    const _frame = await _serviceExchange(this._transport, "abstraction.asks/permission-operator@1", "ReadPermissionDetails", _payload);
     const _reply = _serviceResponse(_frame, "abstraction.asks/permission-operator@1", "ReadPermissionDetails");
     const _result = _serviceDecode(readOAPermissionOperatorReadPermissionDetailsResult, _reply, 1);
     return _result.value;
@@ -11831,9 +11810,7 @@ export class PermissionOperatorClient {
     _args.option = option;
     _serviceCheck("OAPermissionOperatorAnswerPermissionIfPendingArguments", _args);
     const _payload = _serviceEncode(writeOAPermissionOperatorAnswerPermissionIfPendingArguments, _args, 1);
-    _serviceDecode(readOAPermissionOperatorAnswerPermissionIfPendingArguments, _payload, 1);
-    const _request = _serviceRequest("abstraction.asks/permission-operator@1", "AnswerPermissionIfPending", _payload);
-    const _frame = await _serviceExchange(this._transport, _request, "abstraction.asks/permission-operator@1", "AnswerPermissionIfPending", _payload);
+    const _frame = await _serviceExchange(this._transport, "abstraction.asks/permission-operator@1", "AnswerPermissionIfPending", _payload);
     const _reply = _serviceResponse(_frame, "abstraction.asks/permission-operator@1", "AnswerPermissionIfPending");
     const _result = _serviceDecode(readOAPermissionOperatorAnswerPermissionIfPendingResult, _reply, 1);
     return _result.value;
@@ -11849,9 +11826,7 @@ export class NotificationApplicationClient {
     _args.request = request;
     _serviceCheck("OANotificationApplicationPostArguments", _args);
     const _payload = _serviceEncode(writeOANotificationApplicationPostArguments, _args, 1);
-    _serviceDecode(readOANotificationApplicationPostArguments, _payload, 1);
-    const _request = _serviceRequest("abstraction.asks/notification@1", "Post", _payload);
-    const _frame = await _serviceExchange(this._transport, _request, "abstraction.asks/notification@1", "Post", _payload);
+    const _frame = await _serviceExchange(this._transport, "abstraction.asks/notification@1", "Post", _payload);
     const _reply = _serviceResponse(_frame, "abstraction.asks/notification@1", "Post");
     const _result = _serviceDecode(readOANotificationApplicationPostResult, _reply, 1);
     return _result.value;
@@ -11863,9 +11838,7 @@ export class NotificationApplicationClient {
     _args.waitMs = waitMs;
     _serviceCheck("OANotificationApplicationObserveArguments", _args);
     const _payload = _serviceEncode(writeOANotificationApplicationObserveArguments, _args, 1);
-    _serviceDecode(readOANotificationApplicationObserveArguments, _payload, 1);
-    const _request = _serviceRequest("abstraction.asks/notification@1", "Observe", _payload);
-    const _frame = await _serviceExchange(this._transport, _request, "abstraction.asks/notification@1", "Observe", _payload);
+    const _frame = await _serviceExchange(this._transport, "abstraction.asks/notification@1", "Observe", _payload);
     const _reply = _serviceResponse(_frame, "abstraction.asks/notification@1", "Observe");
     const _result = _serviceDecode(readOANotificationApplicationObserveResult, _reply, 1);
     return _result.value;
@@ -11876,9 +11849,7 @@ export class NotificationApplicationClient {
     _args.requestRef = requestRef;
     _serviceCheck("OANotificationApplicationWithdrawArguments", _args);
     const _payload = _serviceEncode(writeOANotificationApplicationWithdrawArguments, _args, 1);
-    _serviceDecode(readOANotificationApplicationWithdrawArguments, _payload, 1);
-    const _request = _serviceRequest("abstraction.asks/notification@1", "Withdraw", _payload);
-    const _frame = await _serviceExchange(this._transport, _request, "abstraction.asks/notification@1", "Withdraw", _payload);
+    const _frame = await _serviceExchange(this._transport, "abstraction.asks/notification@1", "Withdraw", _payload);
     const _reply = _serviceResponse(_frame, "abstraction.asks/notification@1", "Withdraw");
     const _result = _serviceDecode(readOANotificationApplicationWithdrawResult, _reply, 1);
     return _result.value;
@@ -11890,9 +11861,7 @@ export class NotificationApplicationClient {
     _args.result = result;
     _serviceCheck("OANotificationApplicationAcknowledgeArguments", _args);
     const _payload = _serviceEncode(writeOANotificationApplicationAcknowledgeArguments, _args, 1);
-    _serviceDecode(readOANotificationApplicationAcknowledgeArguments, _payload, 1);
-    const _request = _serviceRequest("abstraction.asks/notification@1", "Acknowledge", _payload);
-    const _frame = await _serviceExchange(this._transport, _request, "abstraction.asks/notification@1", "Acknowledge", _payload);
+    const _frame = await _serviceExchange(this._transport, "abstraction.asks/notification@1", "Acknowledge", _payload);
     const _reply = _serviceResponse(_frame, "abstraction.asks/notification@1", "Acknowledge");
     const _result = _serviceDecode(readOANotificationApplicationAcknowledgeResult, _reply, 1);
     return _result.value;
@@ -11909,9 +11878,7 @@ export class NotificationOperatorClient {
     _args.limit = limit;
     _serviceCheck("OANotificationOperatorListNotificationsArguments", _args);
     const _payload = _serviceEncode(writeOANotificationOperatorListNotificationsArguments, _args, 1);
-    _serviceDecode(readOANotificationOperatorListNotificationsArguments, _payload, 1);
-    const _request = _serviceRequest("abstraction.asks/notification-operator@1", "ListNotifications", _payload);
-    const _frame = await _serviceExchange(this._transport, _request, "abstraction.asks/notification-operator@1", "ListNotifications", _payload);
+    const _frame = await _serviceExchange(this._transport, "abstraction.asks/notification-operator@1", "ListNotifications", _payload);
     const _reply = _serviceResponse(_frame, "abstraction.asks/notification-operator@1", "ListNotifications");
     const _result = _serviceDecode(readOANotificationOperatorListNotificationsResult, _reply, 1);
     return _result.value;
@@ -11922,9 +11889,7 @@ export class NotificationOperatorClient {
     _args.id = id;
     _serviceCheck("OANotificationOperatorReadNotificationArguments", _args);
     const _payload = _serviceEncode(writeOANotificationOperatorReadNotificationArguments, _args, 1);
-    _serviceDecode(readOANotificationOperatorReadNotificationArguments, _payload, 1);
-    const _request = _serviceRequest("abstraction.asks/notification-operator@1", "ReadNotification", _payload);
-    const _frame = await _serviceExchange(this._transport, _request, "abstraction.asks/notification-operator@1", "ReadNotification", _payload);
+    const _frame = await _serviceExchange(this._transport, "abstraction.asks/notification-operator@1", "ReadNotification", _payload);
     const _reply = _serviceResponse(_frame, "abstraction.asks/notification-operator@1", "ReadNotification");
     const _result = _serviceDecode(readOANotificationOperatorReadNotificationResult, _reply, 1);
     return _result.value;
@@ -11937,9 +11902,7 @@ export class NotificationOperatorClient {
     _args.presentation = presentation;
     _serviceCheck("OANotificationOperatorActArguments", _args);
     const _payload = _serviceEncode(writeOANotificationOperatorActArguments, _args, 1);
-    _serviceDecode(readOANotificationOperatorActArguments, _payload, 1);
-    const _request = _serviceRequest("abstraction.asks/notification-operator@1", "Act", _payload);
-    const _frame = await _serviceExchange(this._transport, _request, "abstraction.asks/notification-operator@1", "Act", _payload);
+    const _frame = await _serviceExchange(this._transport, "abstraction.asks/notification-operator@1", "Act", _payload);
     const _reply = _serviceResponse(_frame, "abstraction.asks/notification-operator@1", "Act");
     const _result = _serviceDecode(readOANotificationOperatorActResult, _reply, 1);
     return _result.value;
@@ -11950,9 +11913,7 @@ export class NotificationOperatorClient {
     _args.id = id;
     _serviceCheck("OANotificationOperatorDismissArguments", _args);
     const _payload = _serviceEncode(writeOANotificationOperatorDismissArguments, _args, 1);
-    _serviceDecode(readOANotificationOperatorDismissArguments, _payload, 1);
-    const _request = _serviceRequest("abstraction.asks/notification-operator@1", "Dismiss", _payload);
-    const _frame = await _serviceExchange(this._transport, _request, "abstraction.asks/notification-operator@1", "Dismiss", _payload);
+    const _frame = await _serviceExchange(this._transport, "abstraction.asks/notification-operator@1", "Dismiss", _payload);
     const _reply = _serviceResponse(_frame, "abstraction.asks/notification-operator@1", "Dismiss");
     const _result = _serviceDecode(readOANotificationOperatorDismissResult, _reply, 1);
     return _result.value;
@@ -11963,9 +11924,7 @@ export class NotificationOperatorClient {
     _args.program = program;
     _serviceCheck("OANotificationOperatorWithdrawProgramArguments", _args);
     const _payload = _serviceEncode(writeOANotificationOperatorWithdrawProgramArguments, _args, 1);
-    _serviceDecode(readOANotificationOperatorWithdrawProgramArguments, _payload, 1);
-    const _request = _serviceRequest("abstraction.asks/notification-operator@1", "WithdrawProgram", _payload);
-    const _frame = await _serviceExchange(this._transport, _request, "abstraction.asks/notification-operator@1", "WithdrawProgram", _payload);
+    const _frame = await _serviceExchange(this._transport, "abstraction.asks/notification-operator@1", "WithdrawProgram", _payload);
     const _reply = _serviceResponse(_frame, "abstraction.asks/notification-operator@1", "WithdrawProgram");
     const _result = _serviceDecode(readOANotificationOperatorWithdrawProgramResult, _reply, 1);
     return _result.value;
@@ -11977,9 +11936,7 @@ export class NotificationOperatorClient {
     _args.limit = limit;
     _serviceCheck("OANotificationOperatorListNotifiersArguments", _args);
     const _payload = _serviceEncode(writeOANotificationOperatorListNotifiersArguments, _args, 1);
-    _serviceDecode(readOANotificationOperatorListNotifiersArguments, _payload, 1);
-    const _request = _serviceRequest("abstraction.asks/notification-operator@1", "ListNotifiers", _payload);
-    const _frame = await _serviceExchange(this._transport, _request, "abstraction.asks/notification-operator@1", "ListNotifiers", _payload);
+    const _frame = await _serviceExchange(this._transport, "abstraction.asks/notification-operator@1", "ListNotifiers", _payload);
     const _reply = _serviceResponse(_frame, "abstraction.asks/notification-operator@1", "ListNotifiers");
     const _result = _serviceDecode(readOANotificationOperatorListNotifiersResult, _reply, 1);
     return _result.value;
@@ -11991,9 +11948,7 @@ export class NotificationOperatorClient {
     _args.waitMs = waitMs;
     _serviceCheck("OANotificationOperatorObserveArguments", _args);
     const _payload = _serviceEncode(writeOANotificationOperatorObserveArguments, _args, 1);
-    _serviceDecode(readOANotificationOperatorObserveArguments, _payload, 1);
-    const _request = _serviceRequest("abstraction.asks/notification-operator@1", "Observe", _payload);
-    const _frame = await _serviceExchange(this._transport, _request, "abstraction.asks/notification-operator@1", "Observe", _payload);
+    const _frame = await _serviceExchange(this._transport, "abstraction.asks/notification-operator@1", "Observe", _payload);
     const _reply = _serviceResponse(_frame, "abstraction.asks/notification-operator@1", "Observe");
     const _result = _serviceDecode(readOANotificationOperatorObserveResult, _reply, 1);
     return _result.value;
@@ -12288,7 +12243,9 @@ function _namedCheck(kind, value, depth = 0, limit = DEPTH_LIMIT) {
   let valid = false;
   if (kind === "string") {
     valid = typeof value === "string";
-    if (valid) for (const ch of value) {
+    if (valid && typeof value.isWellFormed === "function") {
+      if (!value.isWellFormed()) throw new Refusal("bad_string", 0);
+    } else if (valid) for (const ch of value) {
       const cp = ch.codePointAt(0);
       if (cp >= 0xd800 && cp <= 0xdfff) throw new Refusal("bad_string", 0);
     }
@@ -12561,9 +12518,7 @@ export function encodeQuestionAt(v, depth) {
   checkQuestion(v, depth, DEPTH_LIMIT);
   const out = new Out();
   writeQuestion(out, v, depth);
-  const bytes = out.bytes();
-  decodeQuestionAt(bytes, depth, DEPTH_LIMIT);
-  return bytes;
+  return out.bytes();
 }
 
 export function encodeQuestion(v) {
@@ -12598,9 +12553,7 @@ export function encodeRequestAt(v, depth) {
   checkRequest(v, depth, DEPTH_LIMIT);
   const out = new Out();
   writeRequest(out, v, depth);
-  const bytes = out.bytes();
-  decodeRequestAt(bytes, depth, DEPTH_LIMIT);
-  return bytes;
+  return out.bytes();
 }
 
 export function encodeRequest(v) {
@@ -12635,9 +12588,7 @@ export function encodeAnswerAt(v, depth) {
   checkAnswer(v, depth, DEPTH_LIMIT);
   const out = new Out();
   writeAnswer(out, v, depth);
-  const bytes = out.bytes();
-  decodeAnswerAt(bytes, depth, DEPTH_LIMIT);
-  return bytes;
+  return out.bytes();
 }
 
 export function encodeAnswer(v) {
@@ -12672,9 +12623,7 @@ export function encodeRecordMetadataAt(v, depth) {
   checkRecordMetadata(v, depth, DEPTH_LIMIT);
   const out = new Out();
   writeRecordMetadata(out, v, depth);
-  const bytes = out.bytes();
-  decodeRecordMetadataAt(bytes, depth, DEPTH_LIMIT);
-  return bytes;
+  return out.bytes();
 }
 
 export function encodeRecordMetadata(v) {
@@ -12709,9 +12658,7 @@ export function encodeResponseMetadataAt(v, depth) {
   checkResponseMetadata(v, depth, DEPTH_LIMIT);
   const out = new Out();
   writeResponseMetadata(out, v, depth);
-  const bytes = out.bytes();
-  decodeResponseMetadataAt(bytes, depth, DEPTH_LIMIT);
-  return bytes;
+  return out.bytes();
 }
 
 export function encodeResponseMetadata(v) {
@@ -12746,9 +12693,7 @@ export function encodeApplicationQuestionAt(v, depth) {
   checkApplicationQuestion(v, depth, DEPTH_LIMIT);
   const out = new Out();
   writeApplicationQuestion(out, v, depth);
-  const bytes = out.bytes();
-  decodeApplicationQuestionAt(bytes, depth, DEPTH_LIMIT);
-  return bytes;
+  return out.bytes();
 }
 
 export function encodeApplicationQuestion(v) {
@@ -12783,9 +12728,7 @@ export function encodeQuestionObservationAt(v, depth) {
   checkQuestionObservation(v, depth, DEPTH_LIMIT);
   const out = new Out();
   writeQuestionObservation(out, v, depth);
-  const bytes = out.bytes();
-  decodeQuestionObservationAt(bytes, depth, DEPTH_LIMIT);
-  return bytes;
+  return out.bytes();
 }
 
 export function encodeQuestionObservation(v) {
@@ -12820,9 +12763,7 @@ export function encodeOperatorPageAt(v, depth) {
   checkOperatorPage(v, depth, DEPTH_LIMIT);
   const out = new Out();
   writeOperatorPage(out, v, depth);
-  const bytes = out.bytes();
-  decodeOperatorPageAt(bytes, depth, DEPTH_LIMIT);
-  return bytes;
+  return out.bytes();
 }
 
 export function encodeOperatorPage(v) {
@@ -12857,9 +12798,7 @@ export function encodeOperatorDecisionAt(v, depth) {
   checkOperatorDecision(v, depth, DEPTH_LIMIT);
   const out = new Out();
   writeOperatorDecision(out, v, depth);
-  const bytes = out.bytes();
-  decodeOperatorDecisionAt(bytes, depth, DEPTH_LIMIT);
-  return bytes;
+  return out.bytes();
 }
 
 export function encodeOperatorDecision(v) {
@@ -12894,9 +12833,7 @@ export function encodeOperatorRetirementAt(v, depth) {
   checkOperatorRetirement(v, depth, DEPTH_LIMIT);
   const out = new Out();
   writeOperatorRetirement(out, v, depth);
-  const bytes = out.bytes();
-  decodeOperatorRetirementAt(bytes, depth, DEPTH_LIMIT);
-  return bytes;
+  return out.bytes();
 }
 
 export function encodeOperatorRetirement(v) {
@@ -12931,9 +12868,7 @@ export function encodeOperatorQuestionAt(v, depth) {
   checkOperatorQuestion(v, depth, DEPTH_LIMIT);
   const out = new Out();
   writeOperatorQuestion(out, v, depth);
-  const bytes = out.bytes();
-  decodeOperatorQuestionAt(bytes, depth, DEPTH_LIMIT);
-  return bytes;
+  return out.bytes();
 }
 
 export function encodeOperatorQuestion(v) {
@@ -12968,9 +12903,7 @@ export function encodeAttributedQuestionAt(v, depth) {
   checkAttributedQuestion(v, depth, DEPTH_LIMIT);
   const out = new Out();
   writeAttributedQuestion(out, v, depth);
-  const bytes = out.bytes();
-  decodeAttributedQuestionAt(bytes, depth, DEPTH_LIMIT);
-  return bytes;
+  return out.bytes();
 }
 
 export function encodeAttributedQuestion(v) {
@@ -13005,9 +12938,7 @@ export function encodePermissionTargetAt(v, depth) {
   checkPermissionTarget(v, depth, DEPTH_LIMIT);
   const out = new Out();
   writePermissionTarget(out, v, depth);
-  const bytes = out.bytes();
-  decodePermissionTargetAt(bytes, depth, DEPTH_LIMIT);
-  return bytes;
+  return out.bytes();
 }
 
 export function encodePermissionTarget(v) {
@@ -13042,9 +12973,7 @@ export function encodePermissionRequestAt(v, depth) {
   checkPermissionRequest(v, depth, DEPTH_LIMIT);
   const out = new Out();
   writePermissionRequest(out, v, depth);
-  const bytes = out.bytes();
-  decodePermissionRequestAt(bytes, depth, DEPTH_LIMIT);
-  return bytes;
+  return out.bytes();
 }
 
 export function encodePermissionRequest(v) {
@@ -13079,9 +13008,7 @@ export function encodeQuestionDetailsAt(v, depth) {
   checkQuestionDetails(v, depth, DEPTH_LIMIT);
   const out = new Out();
   writeQuestionDetails(out, v, depth);
-  const bytes = out.bytes();
-  decodeQuestionDetailsAt(bytes, depth, DEPTH_LIMIT);
-  return bytes;
+  return out.bytes();
 }
 
 export function encodeQuestionDetails(v) {
@@ -13116,9 +13043,7 @@ export function encodeQuestionAskerAt(v, depth) {
   checkQuestionAsker(v, depth, DEPTH_LIMIT);
   const out = new Out();
   writeQuestionAsker(out, v, depth);
-  const bytes = out.bytes();
-  decodeQuestionAskerAt(bytes, depth, DEPTH_LIMIT);
-  return bytes;
+  return out.bytes();
 }
 
 export function encodeQuestionAsker(v) {
@@ -13153,9 +13078,7 @@ export function encodeCatalogueContentAt(v, depth) {
   checkCatalogueContent(v, depth, DEPTH_LIMIT);
   const out = new Out();
   writeCatalogueContent(out, v, depth);
-  const bytes = out.bytes();
-  decodeCatalogueContentAt(bytes, depth, DEPTH_LIMIT);
-  return bytes;
+  return out.bytes();
 }
 
 export function encodeCatalogueContent(v) {
@@ -13190,9 +13113,7 @@ export function encodeQuestionContentAt(v, depth) {
   checkQuestionContent(v, depth, DEPTH_LIMIT);
   const out = new Out();
   writeQuestionContent(out, v, depth);
-  const bytes = out.bytes();
-  decodeQuestionContentAt(bytes, depth, DEPTH_LIMIT);
-  return bytes;
+  return out.bytes();
 }
 
 export function encodeQuestionContent(v) {
@@ -13227,9 +13148,7 @@ export function encodeOccurrenceChangeAt(v, depth) {
   checkOccurrenceChange(v, depth, DEPTH_LIMIT);
   const out = new Out();
   writeOccurrenceChange(out, v, depth);
-  const bytes = out.bytes();
-  decodeOccurrenceChangeAt(bytes, depth, DEPTH_LIMIT);
-  return bytes;
+  return out.bytes();
 }
 
 export function encodeOccurrenceChange(v) {
@@ -13264,9 +13183,7 @@ export function encodeOccurrenceChangePageAt(v, depth) {
   checkOccurrenceChangePage(v, depth, DEPTH_LIMIT);
   const out = new Out();
   writeOccurrenceChangePage(out, v, depth);
-  const bytes = out.bytes();
-  decodeOccurrenceChangePageAt(bytes, depth, DEPTH_LIMIT);
-  return bytes;
+  return out.bytes();
 }
 
 export function encodeOccurrenceChangePage(v) {
@@ -13301,9 +13218,7 @@ export function encodeRequestRefAt(v, depth) {
   checkRequestRef(v, depth, DEPTH_LIMIT);
   const out = new Out();
   writeRequestRef(out, v, depth);
-  const bytes = out.bytes();
-  decodeRequestRefAt(bytes, depth, DEPTH_LIMIT);
-  return bytes;
+  return out.bytes();
 }
 
 export function encodeRequestRef(v) {
@@ -13338,9 +13253,7 @@ export function encodeChoiceOptionAt(v, depth) {
   checkChoiceOption(v, depth, DEPTH_LIMIT);
   const out = new Out();
   writeChoiceOption(out, v, depth);
-  const bytes = out.bytes();
-  decodeChoiceOptionAt(bytes, depth, DEPTH_LIMIT);
-  return bytes;
+  return out.bytes();
 }
 
 export function encodeChoiceOption(v) {
@@ -13375,9 +13288,7 @@ export function encodeChoiceRequestAt(v, depth) {
   checkChoiceRequest(v, depth, DEPTH_LIMIT);
   const out = new Out();
   writeChoiceRequest(out, v, depth);
-  const bytes = out.bytes();
-  decodeChoiceRequestAt(bytes, depth, DEPTH_LIMIT);
-  return bytes;
+  return out.bytes();
 }
 
 export function encodeChoiceRequest(v) {
@@ -13412,9 +13323,7 @@ export function encodeChoiceAnswerAt(v, depth) {
   checkChoiceAnswer(v, depth, DEPTH_LIMIT);
   const out = new Out();
   writeChoiceAnswer(out, v, depth);
-  const bytes = out.bytes();
-  decodeChoiceAnswerAt(bytes, depth, DEPTH_LIMIT);
-  return bytes;
+  return out.bytes();
 }
 
 export function encodeChoiceAnswer(v) {
@@ -13449,9 +13358,7 @@ export function encodeChoiceObservationAt(v, depth) {
   checkChoiceObservation(v, depth, DEPTH_LIMIT);
   const out = new Out();
   writeChoiceObservation(out, v, depth);
-  const bytes = out.bytes();
-  decodeChoiceObservationAt(bytes, depth, DEPTH_LIMIT);
-  return bytes;
+  return out.bytes();
 }
 
 export function encodeChoiceObservation(v) {
@@ -13486,9 +13393,7 @@ export function encodeChoiceAcknowledgementAt(v, depth) {
   checkChoiceAcknowledgement(v, depth, DEPTH_LIMIT);
   const out = new Out();
   writeChoiceAcknowledgement(out, v, depth);
-  const bytes = out.bytes();
-  decodeChoiceAcknowledgementAt(bytes, depth, DEPTH_LIMIT);
-  return bytes;
+  return out.bytes();
 }
 
 export function encodeChoiceAcknowledgement(v) {
@@ -13523,9 +13428,7 @@ export function encodeChoiceRecordAt(v, depth) {
   checkChoiceRecord(v, depth, DEPTH_LIMIT);
   const out = new Out();
   writeChoiceRecord(out, v, depth);
-  const bytes = out.bytes();
-  decodeChoiceRecordAt(bytes, depth, DEPTH_LIMIT);
-  return bytes;
+  return out.bytes();
 }
 
 export function encodeChoiceRecord(v) {
@@ -13560,9 +13463,7 @@ export function encodeChoicePageAt(v, depth) {
   checkChoicePage(v, depth, DEPTH_LIMIT);
   const out = new Out();
   writeChoicePage(out, v, depth);
-  const bytes = out.bytes();
-  decodeChoicePageAt(bytes, depth, DEPTH_LIMIT);
-  return bytes;
+  return out.bytes();
 }
 
 export function encodeChoicePage(v) {
@@ -13597,9 +13498,7 @@ export function encodeChoiceReadAt(v, depth) {
   checkChoiceRead(v, depth, DEPTH_LIMIT);
   const out = new Out();
   writeChoiceRead(out, v, depth);
-  const bytes = out.bytes();
-  decodeChoiceReadAt(bytes, depth, DEPTH_LIMIT);
-  return bytes;
+  return out.bytes();
 }
 
 export function encodeChoiceRead(v) {
@@ -13634,9 +13533,7 @@ export function encodeChoiceDecisionAt(v, depth) {
   checkChoiceDecision(v, depth, DEPTH_LIMIT);
   const out = new Out();
   writeChoiceDecision(out, v, depth);
-  const bytes = out.bytes();
-  decodeChoiceDecisionAt(bytes, depth, DEPTH_LIMIT);
-  return bytes;
+  return out.bytes();
 }
 
 export function encodeChoiceDecision(v) {
@@ -13671,9 +13568,7 @@ export function encodeChoiceDetailsAt(v, depth) {
   checkChoiceDetails(v, depth, DEPTH_LIMIT);
   const out = new Out();
   writeChoiceDetails(out, v, depth);
-  const bytes = out.bytes();
-  decodeChoiceDetailsAt(bytes, depth, DEPTH_LIMIT);
-  return bytes;
+  return out.bytes();
 }
 
 export function encodeChoiceDetails(v) {
@@ -13708,9 +13603,7 @@ export function encodeAnswerEntryAt(v, depth) {
   checkAnswerEntry(v, depth, DEPTH_LIMIT);
   const out = new Out();
   writeAnswerEntry(out, v, depth);
-  const bytes = out.bytes();
-  decodeAnswerEntryAt(bytes, depth, DEPTH_LIMIT);
-  return bytes;
+  return out.bytes();
 }
 
 export function encodeAnswerEntry(v) {
@@ -13745,9 +13638,7 @@ export function encodeAnswerEntryPageAt(v, depth) {
   checkAnswerEntryPage(v, depth, DEPTH_LIMIT);
   const out = new Out();
   writeAnswerEntryPage(out, v, depth);
-  const bytes = out.bytes();
-  decodeAnswerEntryPageAt(bytes, depth, DEPTH_LIMIT);
-  return bytes;
+  return out.bytes();
 }
 
 export function encodeAnswerEntryPage(v) {
@@ -13782,9 +13673,7 @@ export function encodeAnswerContentAt(v, depth) {
   checkAnswerContent(v, depth, DEPTH_LIMIT);
   const out = new Out();
   writeAnswerContent(out, v, depth);
-  const bytes = out.bytes();
-  decodeAnswerContentAt(bytes, depth, DEPTH_LIMIT);
-  return bytes;
+  return out.bytes();
 }
 
 export function encodeAnswerContent(v) {
@@ -13819,9 +13708,7 @@ export function encodeAnswerContentPageAt(v, depth) {
   checkAnswerContentPage(v, depth, DEPTH_LIMIT);
   const out = new Out();
   writeAnswerContentPage(out, v, depth);
-  const bytes = out.bytes();
-  decodeAnswerContentPageAt(bytes, depth, DEPTH_LIMIT);
-  return bytes;
+  return out.bytes();
 }
 
 export function encodeAnswerContentPage(v) {
@@ -13856,9 +13743,7 @@ export function encodeAnswerableChoiceAt(v, depth) {
   checkAnswerableChoice(v, depth, DEPTH_LIMIT);
   const out = new Out();
   writeAnswerableChoice(out, v, depth);
-  const bytes = out.bytes();
-  decodeAnswerableChoiceAt(bytes, depth, DEPTH_LIMIT);
-  return bytes;
+  return out.bytes();
 }
 
 export function encodeAnswerableChoice(v) {
@@ -13893,9 +13778,7 @@ export function encodeAnswerableChoicePageAt(v, depth) {
   checkAnswerableChoicePage(v, depth, DEPTH_LIMIT);
   const out = new Out();
   writeAnswerableChoicePage(out, v, depth);
-  const bytes = out.bytes();
-  decodeAnswerableChoicePageAt(bytes, depth, DEPTH_LIMIT);
-  return bytes;
+  return out.bytes();
 }
 
 export function encodeAnswerableChoicePage(v) {
@@ -13930,9 +13813,7 @@ export function encodeResponderDecisionAt(v, depth) {
   checkResponderDecision(v, depth, DEPTH_LIMIT);
   const out = new Out();
   writeResponderDecision(out, v, depth);
-  const bytes = out.bytes();
-  decodeResponderDecisionAt(bytes, depth, DEPTH_LIMIT);
-  return bytes;
+  return out.bytes();
 }
 
 export function encodeResponderDecision(v) {
@@ -13967,9 +13848,7 @@ export function encodePermissionIntentAt(v, depth) {
   checkPermissionIntent(v, depth, DEPTH_LIMIT);
   const out = new Out();
   writePermissionIntent(out, v, depth);
-  const bytes = out.bytes();
-  decodePermissionIntentAt(bytes, depth, DEPTH_LIMIT);
-  return bytes;
+  return out.bytes();
 }
 
 export function encodePermissionIntent(v) {
@@ -14004,9 +13883,7 @@ export function encodePermissionObservationAt(v, depth) {
   checkPermissionObservation(v, depth, DEPTH_LIMIT);
   const out = new Out();
   writePermissionObservation(out, v, depth);
-  const bytes = out.bytes();
-  decodePermissionObservationAt(bytes, depth, DEPTH_LIMIT);
-  return bytes;
+  return out.bytes();
 }
 
 export function encodePermissionObservation(v) {
@@ -14041,9 +13918,7 @@ export function encodeTypedPermissionDetailsAt(v, depth) {
   checkTypedPermissionDetails(v, depth, DEPTH_LIMIT);
   const out = new Out();
   writeTypedPermissionDetails(out, v, depth);
-  const bytes = out.bytes();
-  decodeTypedPermissionDetailsAt(bytes, depth, DEPTH_LIMIT);
-  return bytes;
+  return out.bytes();
 }
 
 export function encodeTypedPermissionDetails(v) {
@@ -14078,9 +13953,7 @@ export function encodePendingQuestionAt(v, depth) {
   checkPendingQuestion(v, depth, DEPTH_LIMIT);
   const out = new Out();
   writePendingQuestion(out, v, depth);
-  const bytes = out.bytes();
-  decodePendingQuestionAt(bytes, depth, DEPTH_LIMIT);
-  return bytes;
+  return out.bytes();
 }
 
 export function encodePendingQuestion(v) {
@@ -14115,9 +13988,7 @@ export function encodePermissionDisplaySelectionAt(v, depth) {
   checkPermissionDisplaySelection(v, depth, DEPTH_LIMIT);
   const out = new Out();
   writePermissionDisplaySelection(out, v, depth);
-  const bytes = out.bytes();
-  decodePermissionDisplaySelectionAt(bytes, depth, DEPTH_LIMIT);
-  return bytes;
+  return out.bytes();
 }
 
 export function encodePermissionDisplaySelection(v) {
@@ -14152,9 +14023,7 @@ export function encodePermissionDisplayAt(v, depth) {
   checkPermissionDisplay(v, depth, DEPTH_LIMIT);
   const out = new Out();
   writePermissionDisplay(out, v, depth);
-  const bytes = out.bytes();
-  decodePermissionDisplayAt(bytes, depth, DEPTH_LIMIT);
-  return bytes;
+  return out.bytes();
 }
 
 export function encodePermissionDisplay(v) {
@@ -14189,9 +14058,7 @@ export function encodeNotificationActionAt(v, depth) {
   checkNotificationAction(v, depth, DEPTH_LIMIT);
   const out = new Out();
   writeNotificationAction(out, v, depth);
-  const bytes = out.bytes();
-  decodeNotificationActionAt(bytes, depth, DEPTH_LIMIT);
-  return bytes;
+  return out.bytes();
 }
 
 export function encodeNotificationAction(v) {
@@ -14226,9 +14093,7 @@ export function encodeNotificationRequestAt(v, depth) {
   checkNotificationRequest(v, depth, DEPTH_LIMIT);
   const out = new Out();
   writeNotificationRequest(out, v, depth);
-  const bytes = out.bytes();
-  decodeNotificationRequestAt(bytes, depth, DEPTH_LIMIT);
-  return bytes;
+  return out.bytes();
 }
 
 export function encodeNotificationRequest(v) {
@@ -14263,9 +14128,7 @@ export function encodeNotificationResultAt(v, depth) {
   checkNotificationResult(v, depth, DEPTH_LIMIT);
   const out = new Out();
   writeNotificationResult(out, v, depth);
-  const bytes = out.bytes();
-  decodeNotificationResultAt(bytes, depth, DEPTH_LIMIT);
-  return bytes;
+  return out.bytes();
 }
 
 export function encodeNotificationResult(v) {
@@ -14300,9 +14163,7 @@ export function encodeNotificationObservationAt(v, depth) {
   checkNotificationObservation(v, depth, DEPTH_LIMIT);
   const out = new Out();
   writeNotificationObservation(out, v, depth);
-  const bytes = out.bytes();
-  decodeNotificationObservationAt(bytes, depth, DEPTH_LIMIT);
-  return bytes;
+  return out.bytes();
 }
 
 export function encodeNotificationObservation(v) {
@@ -14337,9 +14198,7 @@ export function encodeNotificationRecordAt(v, depth) {
   checkNotificationRecord(v, depth, DEPTH_LIMIT);
   const out = new Out();
   writeNotificationRecord(out, v, depth);
-  const bytes = out.bytes();
-  decodeNotificationRecordAt(bytes, depth, DEPTH_LIMIT);
-  return bytes;
+  return out.bytes();
 }
 
 export function encodeNotificationRecord(v) {
@@ -14374,9 +14233,7 @@ export function encodeNotificationPageAt(v, depth) {
   checkNotificationPage(v, depth, DEPTH_LIMIT);
   const out = new Out();
   writeNotificationPage(out, v, depth);
-  const bytes = out.bytes();
-  decodeNotificationPageAt(bytes, depth, DEPTH_LIMIT);
-  return bytes;
+  return out.bytes();
 }
 
 export function encodeNotificationPage(v) {
@@ -14411,9 +14268,7 @@ export function encodeNotificationReadAt(v, depth) {
   checkNotificationRead(v, depth, DEPTH_LIMIT);
   const out = new Out();
   writeNotificationRead(out, v, depth);
-  const bytes = out.bytes();
-  decodeNotificationReadAt(bytes, depth, DEPTH_LIMIT);
-  return bytes;
+  return out.bytes();
 }
 
 export function encodeNotificationRead(v) {
@@ -14448,9 +14303,7 @@ export function encodeNotificationDecisionAt(v, depth) {
   checkNotificationDecision(v, depth, DEPTH_LIMIT);
   const out = new Out();
   writeNotificationDecision(out, v, depth);
-  const bytes = out.bytes();
-  decodeNotificationDecisionAt(bytes, depth, DEPTH_LIMIT);
-  return bytes;
+  return out.bytes();
 }
 
 export function encodeNotificationDecision(v) {
@@ -14485,9 +14338,7 @@ export function encodeNotifierDayAt(v, depth) {
   checkNotifierDay(v, depth, DEPTH_LIMIT);
   const out = new Out();
   writeNotifierDay(out, v, depth);
-  const bytes = out.bytes();
-  decodeNotifierDayAt(bytes, depth, DEPTH_LIMIT);
-  return bytes;
+  return out.bytes();
 }
 
 export function encodeNotifierDay(v) {
@@ -14522,9 +14373,7 @@ export function encodeNotifierCountAt(v, depth) {
   checkNotifierCount(v, depth, DEPTH_LIMIT);
   const out = new Out();
   writeNotifierCount(out, v, depth);
-  const bytes = out.bytes();
-  decodeNotifierCountAt(bytes, depth, DEPTH_LIMIT);
-  return bytes;
+  return out.bytes();
 }
 
 export function encodeNotifierCount(v) {
@@ -14559,9 +14408,7 @@ export function encodeNotifierPageAt(v, depth) {
   checkNotifierPage(v, depth, DEPTH_LIMIT);
   const out = new Out();
   writeNotifierPage(out, v, depth);
-  const bytes = out.bytes();
-  decodeNotifierPageAt(bytes, depth, DEPTH_LIMIT);
-  return bytes;
+  return out.bytes();
 }
 
 export function encodeNotifierPage(v) {
@@ -14596,9 +14443,7 @@ export function encodeNotificationChangePageAt(v, depth) {
   checkNotificationChangePage(v, depth, DEPTH_LIMIT);
   const out = new Out();
   writeNotificationChangePage(out, v, depth);
-  const bytes = out.bytes();
-  decodeNotificationChangePageAt(bytes, depth, DEPTH_LIMIT);
-  return bytes;
+  return out.bytes();
 }
 
 export function encodeNotificationChangePage(v) {

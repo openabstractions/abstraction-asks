@@ -146,7 +146,7 @@ func validateChoicePartition(f book) error {
 		Choices []choiceAdmission
 		TimeMs  int64
 	}{f.Choices, f.ChoiceTimeMs})
-	if e != nil || len(raw) > MaxOrdinaryBytes || len(f.Choices) > MaxOrdinaryAdmissions {
+	if e != nil || len(raw) > MaxOrdinaryBytes || len(f.Choices)+len(f.setAsideChoices) > MaxOrdinaryAdmissions {
 		return ErrOrdinaryCapacity
 	}
 	if f.ChoiceTimeMs < 0 || len(f.Choices) > 0 && f.ChoiceTimeMs == 0 {
@@ -155,21 +155,32 @@ func validateChoicePartition(f book) error {
 	refs, ids := map[string]bool{}, map[string]bool{}
 	for _, a := range f.Choices {
 		key := a.Scope + "\x00" + choiceFingerprint(a.Reference)
-		if !ValidRequestKey(a.Scope) || !ValidChoiceReference(a.Reference) || !validChoiceHash(a.Fingerprint) || !ValidRequestKey(a.ID) || refs[key] || ids[a.ID] {
+		if refs[key] || ids[a.ID] {
 			return errors.New("asks: invalid ordinary admission")
 		}
-		if a.Record == nil {
-			if !validChoiceHash(a.AnswerHash) || a.AskerProgram != "" || a.Shared != nil || a.Route != "" || a.ProgramHash != "" && !validChoiceHash(a.ProgramHash) {
-				return errors.New("asks: invalid ordinary acknowledgement")
-			}
-		} else if a.AnswerHash != "" || a.ProgramHash != "" || !ValidChoiceRecord(*a.Record) || a.Record.AskedMs > f.ChoiceTimeMs || a.Record.Answer != nil && a.Record.Answer.AnsweredMs > f.ChoiceTimeMs || a.Record.ID != a.ID || a.Record.Request.RequestRef != a.Reference || choiceContent(a.Record.Request, a.Shared) != a.Fingerprint {
-			return errors.New("asks: invalid ordinary record")
-		} else if !validChoiceAttribution(a) {
-			return errors.New("asks: invalid ordinary attribution")
+		if e := choiceEntryProblem(f, a); e != nil {
+			return e
 		}
 		refs[key], ids[a.ID] = true, true
 	}
 	return validateAnswers(f)
+}
+
+// choiceEntryProblem checks one choice on its own against the Book's time.
+func choiceEntryProblem(f book, a choiceAdmission) error {
+	if !ValidRequestKey(a.Scope) || !ValidChoiceReference(a.Reference) || !validChoiceHash(a.Fingerprint) || !ValidRequestKey(a.ID) {
+		return errors.New("asks: invalid ordinary admission")
+	}
+	if a.Record == nil {
+		if !validChoiceHash(a.AnswerHash) || a.AskerProgram != "" || a.Shared != nil || a.Route != "" || a.ProgramHash != "" && !validChoiceHash(a.ProgramHash) {
+			return errors.New("asks: invalid ordinary acknowledgement")
+		}
+	} else if a.AnswerHash != "" || a.ProgramHash != "" || !ValidChoiceRecord(*a.Record) || a.Record.AskedMs > f.ChoiceTimeMs || a.Record.Answer != nil && a.Record.Answer.AnsweredMs > f.ChoiceTimeMs || a.Record.ID != a.ID || a.Record.Request.RequestRef != a.Reference || choiceContent(a.Record.Request, a.Shared) != a.Fingerprint {
+		return errors.New("asks: invalid ordinary record")
+	} else if !validChoiceAttribution(a) {
+		return errors.New("asks: invalid ordinary attribution")
+	}
+	return nil
 }
 
 // validChoiceAttribution checks the version 7 fields of a retained record:
@@ -207,7 +218,7 @@ func validateAnswers(f book) error {
 	}
 	ids := map[string]bool{}
 	for i, d := range f.Answers {
-		if !ValidAnswerEntry(d.AnswerEntry) || d.Content != nil && (d.Kind != wire.AnswerKindQuestion || !ValidCatalogueContent(d.Key, d.About, *d.Content)) || ids[d.ID] || d.AnsweredMs > f.ChoiceTimeMs || i > 0 && d.AnsweredMs < f.Answers[i-1].AnsweredMs {
+		if !ValidAnswerEntry(d.AnswerEntry) || d.Content != nil && (d.Kind != wire.AnswerKindQuestion || !validRetainedContent(d.Key, d.About, *d.Content)) || ids[d.ID] || d.AnsweredMs > f.ChoiceTimeMs || i > 0 && d.AnsweredMs < f.Answers[i-1].AnsweredMs {
 			return errors.New("asks: invalid audited answer")
 		}
 		ids[d.ID] = true
@@ -420,7 +431,7 @@ func (b *Book) askChoice(native *nativeApplicationOwner, scope, display, program
 			result.Outcome = wire.ChoiceOutcomeInvalid
 			return nil
 		}
-		if len(f.Choices) >= MaxOrdinaryAdmissions {
+		if len(f.Choices)+len(f.setAsideChoices) >= MaxOrdinaryAdmissions {
 			return ErrOrdinaryCapacity
 		}
 		publisher = publisher.recorded()

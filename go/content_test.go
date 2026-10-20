@@ -16,7 +16,7 @@ func TestCatalogueContentSurvivesTextChangeRetirementAndCallerMutation(t *testin
 	b, clock := ordinaryBook(t)
 	program := choiceActorPath(t, "content-app.exe")
 	slots := map[string]string{"program": program, "title": "Original title"}
-	registration, outcome, err := b.AskApplication("runtime", "runtime", "registration", SelfRegisteredKey, slots, listen.Seen{})
+	registration, outcome, err := b.AskApplication("runtime", "runtime", "registration", SelfRegisteredNoRequestsKey, slots, listen.Seen{})
 	if err != nil || outcome != "pending" {
 		t.Fatal(registration, outcome, err)
 	}
@@ -57,7 +57,7 @@ func TestCatalogueContentSurvivesTextChangeRetirementAndCallerMutation(t *testin
 	}
 	var registered, permitted *wire.CatalogueContent
 	for _, answer := range answers {
-		if answer.Answer.Key == SelfRegisteredKey {
+		if answer.Answer.Key == SelfRegisteredNoRequestsKey {
 			registered = answer.Content
 		}
 		if answer.Answer.Key == FirstUseKey {
@@ -82,7 +82,7 @@ func TestCatalogueContentSurvivesTextChangeRetirementAndCallerMutation(t *testin
 func TestCatalogueContentLegacyReadsStayAbsentAndMigrateOnEdit(t *testing.T) {
 	b, _ := ordinaryBook(t)
 	program := choiceActorPath(t, "old-app.exe")
-	r, _, err := b.AskApplication("runtime", "runtime", "old", SelfRegisteredKey, map[string]string{"program": program, "title": "Old title"}, listen.Seen{})
+	r, _, err := b.AskApplication("runtime", "runtime", "old", SelfRegisteredNoRequestsKey, map[string]string{"program": program, "title": "Old title"}, listen.Seen{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -116,7 +116,7 @@ func TestCatalogueContentLegacyReadsStayAbsentAndMigrateOnEdit(t *testing.T) {
 	if !bytes.Equal(raw, after) {
 		t.Fatal("read migrated the private profile")
 	}
-	if _, outcome, err := b.AskApplication("runtime", "runtime", "old", SelfRegisteredKey, map[string]string{"program": program, "title": "Old title"}, listen.Seen{}); err != nil || outcome != "answered" {
+	if _, outcome, err := b.AskApplication("runtime", "runtime", "old", SelfRegisteredNoRequestsKey, map[string]string{"program": program, "title": "Old title"}, listen.Seen{}); err != nil || outcome != "answered" {
 		t.Fatal(outcome, err)
 	}
 	after, _ = os.ReadFile(b.path)
@@ -138,7 +138,7 @@ func TestCatalogueContentLegacyReadsStayAbsentAndMigrateOnEdit(t *testing.T) {
 func TestCatalogueContentMalformedCurrentAndDowngradedProfilesRefuse(t *testing.T) {
 	b, _ := ordinaryBook(t)
 	program := choiceActorPath(t, "app.exe")
-	if _, _, err := b.AskApplication("runtime", "runtime", "registration", SelfRegisteredKey, map[string]string{"program": program, "title": "Title"}, listen.Seen{}); err != nil {
+	if _, _, err := b.AskApplication("runtime", "runtime", "registration", SelfRegisteredNoRequestsKey, map[string]string{"program": program, "title": "Title"}, listen.Seen{}); err != nil {
 		t.Fatal(err)
 	}
 	raw, _ := os.ReadFile(b.path)
@@ -154,7 +154,7 @@ func TestCatalogueContentMalformedCurrentAndDowngradedProfilesRefuse(t *testing.
 		}
 		change(&f)
 		bad, _ := json.Marshal(f)
-		if _, err := decodeApplication(bad); err == nil {
+		if !decidesNothing(bad) {
 			t.Fatal("accepted malformed or downgraded content", string(bad))
 		}
 	}

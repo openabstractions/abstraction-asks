@@ -1,6 +1,7 @@
 package catalogue
 
 import (
+	"path/filepath"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -45,8 +46,8 @@ func QuestionPopupChoices(key string) (PopupChoicePolicy, bool) {
 		return PopupChoicePolicy{Labels: map[string]string{"allow": "Allow", "refuse": "Don't allow"}, DefaultOption: "refuse"}, true
 	case AgentEnrollmentKey:
 		return PopupChoicePolicy{Labels: map[string]string{"keep": "Connect", "refuse": "Not now"}, DefaultOption: "refuse"}, true
-	case SelfRegisteredKey:
-		return PopupChoicePolicy{Labels: map[string]string{"keep": "Allow", "remove": "Don't allow"}}, true
+	case SelfRegisteredKey, SelfRegisteredNoRequestsKey:
+		return PopupChoicePolicy{Labels: map[string]string{"keep": "Allow", "not_now": "Not now", "remove": "Not now"}, DefaultOption: "not_now"}, true
 	case RightsChangeKey:
 		return PopupChoicePolicy{Labels: map[string]string{"allow": "Allow", "not_now": "Not now"}, DefaultOption: "not_now"}, true
 	case EngineInstallKey:
@@ -92,6 +93,28 @@ func QuestionPresentation(key, asker string, slots map[string]string) (QuestionV
 		return []string{"Request: " + slots["code"], "Expires: " + slots["until"]}
 	}
 	switch key {
+	case SelfRegisteredKey, SelfRegisteredNoRequestsKey:
+		if !has("title") {
+			return QuestionView{}, false
+		}
+		title := slots["title"]
+		v := QuestionView{Heading: "Let " + title + " use OpenAbstractions?", Body: "You can turn it off on the Apps page in OpenAbstractions."}
+		if key == SelfRegisteredKey && has("requests") {
+			v.Body = SelfRegisteredListHeader(title) + "\n" + strings.ReplaceAll(slots["requests"], SelfRegisteredSeparator, "\n") + "\n\n" + v.Body
+		}
+		var details []string
+		if key == SelfRegisteredKey && strings.TrimSpace(slots["purposes"]) != "" {
+			details = append(details, SelfRegisteredListHeader(title))
+			for _, entry := range strings.Split(slots["purposes"], SelfRegisteredSeparator) {
+				words, purpose, _ := strings.Cut(entry, ": ")
+				details = append(details, SelfRegisteredLine(words, purpose))
+			}
+		}
+		if program := strings.TrimSpace(slots["program"]); program != "" {
+			details = append(details, "Folder: "+filepath.Dir(program))
+		}
+		v.Details = strings.Join(details, "\n")
+		return v, true
 	case RightsChangeKey:
 		if !has("requester", "change", "program", "action", "resource", "code", "until") {
 			return QuestionView{}, false
@@ -210,4 +233,22 @@ func lowerInitial(s string) string {
 		return s
 	}
 	return string(unicode.ToLower(r)) + s[size:]
+}
+
+// SelfRegisteredListHeader heads the requests of an app's question, in the
+// body and in the Details.
+func SelfRegisteredListHeader(title string) string { return title + " will be able to:" }
+
+// appQuotes turns the quotation marks of an app's sentence into single
+// ones, so the sentence cannot close the marks around it.
+var appQuotes = strings.NewReplacer("\u201c", "\u2018", "\u201d", "\u2019", "\"", "'", "\u201e", "\u201a")
+
+// SelfRegisteredLine is one request of an app's question in its Details:
+// OA's words for it, then the app's own sentence in quotation marks when
+// it gave one.
+func SelfRegisteredLine(words, purpose string) string {
+	if purpose = strings.TrimSpace(purpose); purpose == "" {
+		return words
+	}
+	return words + ": \u201c" + appQuotes.Replace(purpose) + "\u201d"
 }

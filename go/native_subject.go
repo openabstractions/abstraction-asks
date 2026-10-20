@@ -98,6 +98,7 @@ func ApplicationOwnerProgramScope(accountKind, account, observedExecutable strin
 func (n *nativeApplicationOwner) scope() string {
 	return nativeApplicationScope("asks-native-program@1", n.Subject.AccountKind, n.Subject.Account, n.Subject.Program)
 }
+
 // legacy is the owner-program scope of the bound executable, or "" when that
 // scope is the Book's reserved one: a binding reaches no record there.
 func (n *nativeApplicationOwner) legacy() string {

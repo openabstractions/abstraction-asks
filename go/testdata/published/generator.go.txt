@@ -1,0 +1,137 @@
+package asks
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/openabstractions/abstraction-asks/go/catalogue"
+	"github.com/openabstractions/abstraction-identity/listen"
+)
+
+var genSlot = regexp.MustCompile(`\{([a-z]+)\}`)
+
+// TestGenerateBooks writes, for every catalogue question key, one Book of
+// this version holding that key pending, answered with each option, retired
+// and expired, and one Book of first-use permission records. The Books go to
+// OA_BOOK_OUT with the owner account replaced by FIXTURE-ACCOUNT.
+func TestGenerateBooks(t *testing.T) {
+	out := os.Getenv("OA_BOOK_OUT")
+	if out == "" {
+		t.Skip("OA_BOOK_OUT names the output folder")
+	}
+	var notes []string
+	save := func(b *Book, name string) {
+		raw, err := os.ReadFile(b.path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		text := strings.ReplaceAll(string(raw), b.owner, "FIXTURE-ACCOUNT")
+		if err := os.WriteFile(filepath.Join(out, name+".json"), []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	program := func(name string) string { return `C:\oa-test\` + name + `\app.exe` }
+	for _, q := range catalogue.Questions {
+		b, clock := ordinaryBook(t)
+		slots := map[string]string{}
+		for _, m := range genSlot.FindAllStringSubmatch(q.Text, -1) {
+			if m[1] != "asker" {
+				slots[m[1]] = "x" + m[1]
+			}
+		}
+		if q.About != "" {
+			slots[q.About] = program(q.Key)
+		}
+		for k := range slots {
+			if k == "title" {
+				slots[k] = "Fixture app"
+			}
+		}
+		states := []string{"pending", "retired", "expired"}
+		options := []string{}
+		for _, o := range q.Options {
+			options = append(options, o.Name)
+		}
+		if !q.Closed {
+			options = append(options, catalogue.Never.Name)
+		}
+		for _, o := range options {
+			states = append(states, "answer:"+o)
+		}
+		admitted := 0
+		for _, state := range states {
+			s := map[string]string{}
+			for k, v := range slots {
+				s[k] = v
+			}
+			if q.About != "" {
+				s[q.About] = program(q.Key + "-" + strings.ReplaceAll(state, ":", "-"))
+			}
+			unique := fmt.Sprintf("%048x", len(notes)*100+admitted*10+len(state))
+			switch q.Key {
+			case ProgramReviewKey:
+				s, _ = ProgramReviewSlots(ProgramReviewFacts{Targets: []ProgramReviewTarget{{Program: program("review-" + strings.ReplaceAll(state, ":", "-")), Revision: "revision", Image: strings.Repeat("a", 64), FileKey: "native-file", Spec: strings.Repeat("b", 64), Cause: "shipped:unrecorded", Supported: true}}})
+			case SetupModelsKey:
+				f := setupTestFacts()
+				f.Occurrence = unique
+				s, _ = SetupFactSlots(f)
+			}
+			r, outcome, err := b.AskApplication("runtime", "runtime", "gen-"+strings.ReplaceAll(state, ":", "-"), q.Key, s, listen.Seen{})
+			if err != nil || r.ID == "" {
+				_, _, why := catalogue.ApplicationQuestion("runtime", q.Key, s)
+				notes = append(notes, q.Key+" "+state+": admit "+outcome+" "+errText(err)+" "+errText(why))
+				continue
+			}
+			admitted++
+			switch {
+			case state == "retired":
+				if _, o, err := b.RetireApplicationAuthorized(r.ID, nil); err != nil {
+					notes = append(notes, q.Key+" retire: "+o+" "+errText(err))
+				}
+			case strings.HasPrefix(state, "answer:"):
+				if _, o, err := b.AnswerApplication(r.ID, strings.TrimPrefix(state, "answer:")); err != nil {
+					notes = append(notes, q.Key+" "+state+": "+o+" "+errText(err))
+				}
+			}
+		}
+		*clock = clock.Add(24 * time.Hour * 400)
+		if err := b.ExpireDue(); err != nil {
+			notes = append(notes, q.Key+" expire: "+err.Error())
+		}
+		*clock = clock.Add(-24 * time.Hour * 400)
+		if admitted > 0 {
+			save(b, "key-"+strings.ReplaceAll(q.Key, "/", "_"))
+		}
+	}
+	b, _ := ordinaryBook(t)
+	for i, option := range []string{"pending", "allow", "refuse", "never"} {
+		p, err := NewPermissionRequest(PermissionTarget{Account: b.owner, Program: program("permission-" + option), Action: "abstraction.model/lookup", Resource: "model:fixture"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		r, outcome, err := b.AskPermissionFrom("runtime", "runtime", "permission-"+option, p, listen.Seen{}, Publisher{})
+		if err != nil || r.ID == "" {
+			notes = append(notes, "permission "+option+": admit "+outcome+" "+errText(err))
+			continue
+		}
+		if i > 0 {
+			if _, o, err := b.AnswerApplication(r.ID, option); err != nil {
+				notes = append(notes, "permission "+option+": "+o+" "+errText(err))
+			}
+		}
+	}
+	save(b, "permissions")
+	os.WriteFile(filepath.Join(out, "NOTES.txt"), []byte(strings.Join(notes, "\n")+"\n"), 0o644)
+}
+
+func errText(err error) string {
+	if err == nil {
+		return ""
+	}
+	return err.Error()
+}

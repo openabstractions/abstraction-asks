@@ -1,6 +1,7 @@
 package asks
 
 import (
+	"github.com/openabstractions/abstraction-asks/go/catalogue"
 	"github.com/openabstractions/abstraction-asks/go/typedpermission"
 	"slices"
 
@@ -42,10 +43,29 @@ func validRecordContent(record Record) bool {
 		return true
 	}
 	if !ValidCatalogueContent(record.Key, record.About, *record.Content) {
-		return false
+		return earlierSelfRegisteredContent(record.Key, record.About, *record.Content)
 	}
 	if record.Key == FirstUseKey {
 		return record.Permission != nil && slices.Equal(record.Permission.Targets, record.Content.Permission.Targets)
 	}
 	return true
+}
+
+// earlierSelfRegisteredContent reports whether the content of question key
+// about about is a self-registration
+// question in the form 0.9.0 and its previews recorded: the program and the
+// title, before the question listed requests.
+func earlierSelfRegisteredContent(key, about string, c wire.CatalogueContent) bool {
+	if key != SelfRegisteredKey || c.Permission != nil || len(c.Slots) != 2 {
+		return false
+	}
+	program, title := c.Slots["program"], c.Slots["title"]
+	return program != "" && title != "" && program == about &&
+		catalogue.ValidQuestionSlot(program) && catalogue.ValidQuestionSlot(title)
+}
+
+// validRetainedContent is ValidCatalogueContent, and also accepts a
+// self-registration question in its earlier form.
+func validRetainedContent(key, about string, c wire.CatalogueContent) bool {
+	return ValidCatalogueContent(key, about, c) || earlierSelfRegisteredContent(key, about, c)
 }

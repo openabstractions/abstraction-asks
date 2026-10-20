@@ -385,7 +385,13 @@ func TestPermissionProfileRefusesMissingMalformedAndForeignTargets(t *testing.T)
 		if err := os.WriteFile(b.path, data, 0600); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := LoadApplicationBook(b.path); err == nil {
+		// The invalid record is set aside, or the whole file is kept aside:
+		// either way it decides nothing.
+		loaded, err := LoadApplicationBook(b.path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, found, _ := loaded.ApplicationRecord(f.Asks[0].ID); found {
 			t.Fatalf("accepted invalid @3: %s", data)
 		}
 	}

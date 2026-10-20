@@ -46,7 +46,10 @@ import (
 // Existing legacy rows keep their original scopes and historical provenance.
 // Version 13 retains catalogue content with questions and audited answers.
 // Old readers refuse the profile; old occurrences keep absent content.
-const ApplicationProfile = "asks-application@13"
+// Version 14 is the profile of BookFileName; it records the state of the
+// previous file at import.
+const ApplicationProfile = "asks-application@14"
+const contentApplicationProfile = "asks-application@13"
 const nativeApplicationProfile = "asks-application@12"
 const responderApplicationProfile = "asks-application@11"
 const shareApplicationProfile = "asks-application@10"
@@ -79,12 +82,34 @@ type applicationAdmission struct {
 // LoadApplicationBook opens the separate application-profile file. The host owns
 // this file; legacy binaries must never be configured with its path. Native
 // Answer/Forget on this returned Book are explicit trusted operator integration.
-func LoadApplicationBook(path string) (*Book, error) {
+func LoadApplicationBook(path string) (*Book, error) { return loadApplicationBook(path, false) }
+
+func currentAccount() (string, error) {
 	owner, e := user.Current()
 	if e != nil || owner.Uid == "" {
-		return nil, errors.New("asks: application account unavailable")
+		return "", errors.New("asks: application account unavailable")
 	}
-	b := &Book{path: path, application: true, owner: owner.Uid, decided: map[string]chan struct{}{}, gate: watch.NewGate(watch.DefaultWaiters)}
+	return owner.Uid, nil
+}
+
+// loadApplicationBook opens the Book at path; own marks the file of this
+// version, the only file a read that cannot use it renames.
+func loadApplicationBook(path string, own bool) (*Book, error) {
+	owner, e := currentAccount()
+	if e != nil {
+		return nil, e
+	}
+	b := &Book{path: path, own: own, application: true, owner: owner, decided: map[string]chan struct{}{}, gate: watch.NewGate(watch.DefaultWaiters)}
+	if own {
+		// This version's own Book decides nothing until OpenAfterRights
+		// has compared it with the rights state; the sequence saves its
+		// dropped rows.
+		if _, e := b.readApplicationRaw(); e != nil {
+			return b, e
+		}
+		b.rightsUnknown = true
+		return b, nil
+	}
 	f, e := b.readApplication()
 	if e == nil && len(f.dropped) > 0 {
 		// The cleaned book is saved at once, so each dropped row is logged
@@ -108,11 +133,25 @@ func decodeApplication(data []byte) (book, error) {
 	if data == nil {
 		return book{Profile: ApplicationProfile}, nil
 	}
-	var f book
-	if e := decodeRetainedJSON(data, &f); e != nil {
-		return f, e
+	// A Book formatted with line breaks is the same Book: the whitespace
+	// between values goes, and every value keeps its bytes.
+	var compact bytes.Buffer
+	if json.Compact(&compact, data) == nil {
+		data = compact.Bytes()
 	}
-	content := f.Profile == ApplicationProfile
+	var f book
+	// Each record decodes on its own: one this version cannot read is set
+	// aside and carried, and the rest of the Book loads.
+	wire := bookRead{bookPlain: (*bookPlain)(&f)}
+	if e := decodeRetainedJSON(data, &wire); e != nil {
+		return book{}, e
+	}
+	raws := wire.Asks
+	f.Asks, f.Admissions, f.Choices = nil, nil, nil
+	content := f.Profile == ApplicationProfile || f.Profile == contentApplicationProfile
+	if (f.Imported != nil || f.RetiredAnswers != nil) && f.Profile != ApplicationProfile {
+		return f, errors.New("asks: only version 14 records its import")
+	}
 	nativeOwnership := content || f.Profile == nativeApplicationProfile
 	if err := f.validateNativeOwners(nativeOwnership); err != nil {
 		return f, err
@@ -125,90 +164,105 @@ func decodeApplication(data []byte) (book, error) {
 	typed := askerProgram || f.Profile == typedApplicationProfile
 	ordinary := typed || f.Profile == ordinaryApplicationProfile
 	structured := ordinary || f.Profile == structuredApplicationProfile
-	if (!structured && f.Profile != answererApplicationProfile && f.Profile != previousApplicationProfile) || len(f.Admissions) > MaxApplicationAdmissions || len(f.Asks) > MaxApplicationAdmissions || !ordinary && (len(f.Choices) != 0 || f.ChoiceTimeMs != 0) {
+	if (!structured && f.Profile != answererApplicationProfile && f.Profile != previousApplicationProfile) || len(wire.Admissions) > MaxApplicationAdmissions || len(raws) > MaxApplicationAdmissions || len(wire.Choices) > MaxOrdinaryAdmissions || !ordinary && (len(wire.Choices) != 0 || f.ChoiceTimeMs != 0) {
 		return f, errors.New("asks: unsupported application state")
 	}
-	if !delegated && (len(f.Delegated) != 0 || f.DelegatedSinceMs != 0 || slices.ContainsFunc(f.Choices, func(a choiceAdmission) bool {
-		return a.AskerProgram != "" || a.Shared != nil || a.Route != ""
-	})) {
+	if !delegated && (len(f.Delegated) != 0 || f.DelegatedSinceMs != 0) {
 		return f, errors.New("asks: version 6 and earlier cannot carry shared choices")
 	}
 	if !audited && (len(f.Answers) != 0 || f.AnswersSinceMs != 0) || audited && (len(f.Delegated) != 0 || f.DelegatedSinceMs != 0) {
 		return f, errors.New("asks: only versions 9 and 10 carry the answer audit")
 	}
-	if !shareHashes && (slices.ContainsFunc(f.Admissions, func(a applicationAdmission) bool { return a.ProgramHash != "" }) ||
-		slices.ContainsFunc(f.Choices, func(a choiceAdmission) bool { return a.ProgramHash != "" })) {
-		return f, errors.New("asks: only version 10 carries program fingerprints")
-	}
 	ids := map[string]bool{}
-	keys := map[string]bool{}
-	for _, r := range f.Asks {
+	recordProblem := func(r *Record) error {
 		if r == nil || r.ID == "" || ids[r.ID] {
-			return f, errors.New("asks: invalid application record")
+			return errors.New("asks: invalid application record")
 		}
 		q, ok := Find(r.Key)
 		if !validRecordContent(*r) || !content && r.Content != nil {
-			return f, errors.New("asks: invalid retained catalogue content")
+			return errors.New("asks: invalid retained catalogue content")
 		}
 		if !ok || r.Asked.IsZero() || r.Asker == "" || !validRecordedPublisher(r) {
-			return f, errors.New("asks: invalid application question")
+			return errors.New("asks: invalid application question")
 		}
 		if r.AnsweredBy != "" && r.AnsweredBy != AnsweredByOperator && r.AnsweredBy != AnsweredByResponder {
-			return f, errors.New("asks: invalid answerer")
+			return errors.New("asks: invalid answerer")
 		}
 		if r.Answerer != "" && (r.AnsweredBy != AnsweredByResponder || !validAnswerer(r.Answerer)) || r.TypedPermission != nil && r.AnsweredBy == AnsweredByResponder && !validAnswerer(r.Answerer) {
-			return f, errors.New("asks: invalid answering program")
+			return errors.New("asks: invalid answering program")
 		}
 		if f.Profile == previousApplicationProfile && r.Answerer != "" {
-			return f, errors.New("asks: version 1 cannot carry answering program")
+			return errors.New("asks: version 1 cannot carry answering program")
 		}
 		// The display name is derived from the bound program, never stored apart from it.
 		if r.AskerProgram != "" && (!askerProgram || !validAskerProgram(r.AskerProgram) || r.Asker != AskerDisplay(r.AskerProgram)) {
-			return f, errors.New("asks: invalid asker program")
+			return errors.New("asks: invalid asker program")
 		}
 		if r.Permission != nil && (!structured || r.Key != FirstUseKey || !ValidPermissionRequest(*r.Permission)) ||
 			structured && r.Key == FirstUseKey && r.Permission == nil {
-			return f, errors.New("asks: invalid structured permission")
+			return errors.New("asks: invalid structured permission")
 		}
 		if r.TypedPermission != nil && (!typed || r.Key != TypedPermissionKey || r.Permission != nil || !ValidTypedPermission(*r.TypedPermission) || r.AnsweredBy == AnsweredByResponder && !typedResponder) || r.Key == TypedPermissionKey && r.TypedPermission == nil {
-			return f, errors.New("asks: invalid typed permission")
+			return errors.New("asks: invalid typed permission")
 		}
 		if r.TypedPermission != nil && (r.About != r.TypedPermission.Effect.Subject.Program || r.Text != "OA permission request" ||
 			!slices.Equal(r.Options, []string{"allow", "refuse"}) && (!content || !typedPermissionOnce(*r))) {
-			return f, errors.New("asks: mismatched typed permission projection")
+			return errors.New("asks: mismatched typed permission projection")
 		}
 		if r.Pending() {
 			if r.Yes || r.Kept || !r.Answered.IsZero() || r.AnsweredBy != "" || r.Answerer != "" {
-				return f, errors.New("asks: invalid pending decision")
+				return errors.New("asks: invalid pending decision")
 			}
 		} else {
 			option, ok := recordedQuestionOption(*r, q, r.Option, r.AnsweredBy)
 			if !ok || option.Yes != r.Yes || option.Kept != r.Kept || r.Answered.IsZero() {
-				return f, errors.New("asks: invalid recorded decision")
+				return errors.New("asks: invalid recorded decision")
 			}
 		}
+		return nil
+	}
+	records := make([]readRecord, 0, len(raws))
+	for _, raw := range raws {
+		var r *Record
+		problem := decodeRetainedJSON(raw, &r)
+		if problem == nil {
+			problem = recordProblem(r)
+		}
+		if problem == nil && !canonicalRetainedJSON(raw, r) {
+			problem = errors.New("asks: noncanonical application record")
+		}
+		if problem != nil {
+			records = append(records, readRecord{raw: raw, problem: problem})
+			continue
+		}
 		ids[r.ID] = true
-	}
-	byID := make(map[string]*Record, len(f.Asks))
-	for _, r := range f.Asks {
-		byID[r.ID] = r
-	}
-	for _, a := range f.Admissions {
-		key := a.Scope + "\x00" + a.Key
-		digest, decodeErr := hex.DecodeString(a.Fingerprint)
-		if !ValidRequestKey(a.Scope) || !ValidRequestKey(a.Key) || decodeErr != nil || len(digest) != 32 || a.ID == "" || keys[key] {
-			return f, errors.New("asks: invalid application admission")
+		if slices.Contains(f.RetiredAnswers, r.ID) {
+			records = append(records, readRecord{raw: raw, problem: errAnswerRetired})
+			continue
 		}
-		if r, retained := byID[a.ID]; a.ProgramHash != "" && (!validChoiceHash(a.ProgramHash) || retained && a.ProgramHash != a.NativeOwner.programFingerprint(a.Scope, r)) {
-			return f, errors.New("asks: invalid admission program fingerprint")
-		}
-		keys[key] = true
+		records = append(records, readRecord{raw: raw, r: r})
+	}
+	f.readAdmissions(records, wire.Admissions, nativeOwnership, shareHashes)
+	f.placeRecords(records, raws != nil)
+	f.readChoices(wire.Choices, nativeOwnership, delegated, shareHashes)
+	// The checks of the lists run again on the lists as rebuilt.
+	if err := f.validateNativeOwners(nativeOwnership); err != nil {
+		return f, err
+	}
+	if !shareHashes && (slices.ContainsFunc(f.Admissions, func(a applicationAdmission) bool { return a.ProgramHash != "" }) ||
+		slices.ContainsFunc(f.Choices, func(a choiceAdmission) bool { return a.ProgramHash != "" })) {
+		return f, errors.New("asks: only version 10 carries program fingerprints")
 	}
 	// This version owns a canonical JSON file. Refuse duplicate fields, invalid
 	// Unicode and alternate spellings before they can normalize authority data.
 	if !canonicalRetainedJSON(data, &f) {
 		return f, errors.New("asks: noncanonical application state")
 	}
+	// Only ids of retired records still in the file stay listed; the next
+	// write drops the rest.
+	f.RetiredAnswers = slices.DeleteFunc(f.RetiredAnswers, func(id string) bool {
+		return !slices.ContainsFunc(f.setAside, func(s setAsideRecord) bool { return s.cause == errAnswerRetired.Error() && s.id == id })
+	})
 	// Versions 7 and 8 audited only assistants' answers to shared choices;
 	// those entries open the answer audit, oldest first (ASK-O15).
 	if !audited {
@@ -269,6 +323,11 @@ func (b *Book) validatePermissionAccounts(f book) error {
 }
 
 func (b *Book) readApplication() (book, error) {
+	// A Book whose rights state is unknown may belong to the state before a
+	// reset: none of its records decides anything.
+	if b.rightsUnknown {
+		return book{}, errRightsStateUnknown
+	}
 	f, e := b.readApplicationRaw()
 	if e == nil {
 		// Expired questions are not retained (ASK-A7); the next edit writes that.
@@ -285,16 +344,25 @@ func (b *Book) readApplicationRaw() (book, error) {
 		return book{}, e
 	}
 	data, e := cas.ReadLimit(b.path, MaxApplicationFileBytes)
+	if b.own && errors.Is(e, cas.ErrTooLarge) {
+		return b.setAsideUnreadable(e)
+	}
 	if e != nil {
 		return book{}, e
 	}
 	f, e := decodeApplication(data)
-	if e == nil {
-		if e = b.validatePermissionAccounts(f); e != nil {
-			return book{}, e
-		}
+	if b.own && e != nil {
+		return b.setAsideUnreadable(e)
 	}
-	return f, e
+	if e != nil {
+		return book{}, e
+	}
+	// Another account's Book is refused and left where it is.
+	if e = b.validatePermissionAccounts(f); e != nil {
+		return book{}, e
+	}
+	logSetAside(f)
+	return f, nil
 }
 
 // changeApplication applies edit to the current state with expired questions
@@ -305,6 +373,15 @@ func (b *Book) changeApplication(edit func(*book) error) error {
 }
 
 func (b *Book) changeApplicationAttempt(guard *permissionEditGuard, edit func(*book) error) error {
+	if b.rightsUnknown {
+		return errRightsStateUnknown
+	}
+	return b.changeApplicationHeld(guard, edit)
+}
+
+// changeApplicationHeld is changeApplicationAttempt for the opening
+// sequence, which writes while the Book decides nothing yet.
+func (b *Book) changeApplicationHeld(guard *permissionEditGuard, edit func(*book) error) error {
 	if e := b.applicationFile(); e != nil {
 		return e
 	}
@@ -319,6 +396,7 @@ func (b *Book) changeApplicationAttempt(guard *permissionEditGuard, edit func(*b
 		if e != nil {
 			return nil, e
 		}
+		logSetAside(f)
 		ids, pending := pendingQuestions(&f)
 		before := occurrenceStates(&f)
 		if e = b.validatePermissionAccounts(f); e != nil {
@@ -367,6 +445,7 @@ func (b *Book) changeApplicationAttempt(guard *permissionEditGuard, edit func(*b
 		if e != nil {
 			return nil, e
 		}
+		b.keepRoom(&f)
 		if e = edit(&f); e != nil {
 			return nil, e
 		}
@@ -617,7 +696,7 @@ func (b *Book) askApplicationWithGuard(native *nativeApplicationOwner, scope, di
 				return nil
 			}
 		}
-		if len(f.Admissions) >= MaxApplicationAdmissions {
+		if f.admissionCount() >= MaxApplicationAdmissions {
 			return ErrApplicationCapacity
 		}
 		for _, ad := range f.Admissions {
@@ -631,14 +710,14 @@ func (b *Book) askApplicationWithGuard(native *nativeApplicationOwner, scope, di
 			}
 		}
 		if out.ID == "" {
-			if len(f.Asks) >= MaxApplicationAdmissions {
-				return ErrApplicationCapacity
+			if len(f.Asks)+len(f.setAside) >= MaxApplicationAdmissions {
+				return f.capacityRefusal()
 			}
 			q, _ := Find(key)
 			publisher = publisher.recorded()
 			out = Record{ID: random(16), Asker: display, AskerProgram: program, Key: key, About: a.Slots[q.About], Text: text, Options: q.OptionNames(), Asked: b.clock().UTC(), Via: via,
 				Publisher: publisher.Subject, PublisherTrusted: publisher.Trusted,
-				ProgramDescription: publisher.Description, ProgramOriginalName: publisher.OriginalName, Permission: recordedPermission}
+				ProgramDescription: publisher.Description, ProgramOriginalName: publisher.OriginalName, Permission: recordedPermission, AskerImage: publisher.Image}
 			if key == ProgramReviewKey {
 				out.Options = ProgramReviewOptions(slots)
 			}

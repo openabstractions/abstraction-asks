@@ -1,0 +1,343 @@
+{
+  "versions": {
+    "0.9.0": {
+      "commit": "5cb45882b3dd24917dec7e60b583151a2a261d13",
+      "file": "application.json",
+      "profile": "asks-application@13",
+      "keys": [
+        "application.agent_enrollment",
+        "application.agent_update",
+        "application.command.once",
+        "box.folder.change",
+        "content.replace",
+        "download.reach",
+        "engine.install",
+        "messages.full_tools",
+        "registry.program.review",
+        "rights.change",
+        "rights.first_use",
+        "rights.register",
+        "runtime.machine.pair",
+        "setup.models",
+        "system.securitylog.read"
+      ],
+      "slots": {
+        "application.agent_enrollment": [
+          "program",
+          "title"
+        ],
+        "application.agent_update": [
+          "code",
+          "members",
+          "memberslast",
+          "membersmore"
+        ],
+        "application.command.once": [
+          "code",
+          "command",
+          "operation",
+          "operationmore",
+          "program",
+          "until"
+        ],
+        "box.folder.change": [
+          "box",
+          "folder"
+        ],
+        "content.replace": [
+          "code",
+          "replacement",
+          "target",
+          "until"
+        ],
+        "download.reach": [
+          "host"
+        ],
+        "engine.install": [
+          "code",
+          "engine",
+          "publisher",
+          "until"
+        ],
+        "messages.full_tools": [
+          "code",
+          "receiver",
+          "receiverchat",
+          "sender",
+          "senderchat",
+          "until"
+        ],
+        "registry.program.review": [
+          "occurrence",
+          "target_01",
+          "version"
+        ],
+        "rights.change": [
+          "action",
+          "change",
+          "code",
+          "program",
+          "requester",
+          "resource",
+          "until"
+        ],
+        "rights.first_use": [
+          "action",
+          "program",
+          "resource"
+        ],
+        "rights.register": [
+          "rights"
+        ],
+        "runtime.machine.pair": [
+          "binding",
+          "check",
+          "code",
+          "given",
+          "givenmore",
+          "givenreplacement",
+          "givensource",
+          "peer",
+          "received",
+          "receivedmore",
+          "receivedreplacement",
+          "receivedsource",
+          "until"
+        ],
+        "setup.models": [
+          "code",
+          "code_plan",
+          "code_ref",
+          "code_source",
+          "occurrence",
+          "picture",
+          "picture_bytes",
+          "picture_licenses",
+          "picture_package_licenses",
+          "picture_permissions",
+          "picture_ref",
+          "requester",
+          "target_01",
+          "target_02",
+          "target_03",
+          "target_04",
+          "target_05",
+          "target_06",
+          "target_07",
+          "target_08",
+          "target_09",
+          "target_10",
+          "target_11",
+          "target_12",
+          "target_13",
+          "target_14",
+          "target_15",
+          "target_16",
+          "version"
+        ],
+        "system.securitylog.read": [
+          "code",
+          "until"
+        ]
+      },
+      "fields": [
+        "about",
+        "answered",
+        "answered_by",
+        "asked",
+        "asker",
+        "content",
+        "id",
+        "kept",
+        "key",
+        "option",
+        "options",
+        "permission",
+        "program_description",
+        "program_original_name",
+        "publisher",
+        "publisher_trusted",
+        "text",
+        "via",
+        "yes"
+      ],
+      "refused": {
+        "key-application.self_registered": "asks: invalid retained catalogue content",
+        "key-application.self_registered_no_requests": "asks: invalid retained catalogue content",
+        "key-runtime.machine.run_models": "asks: invalid retained catalogue content",
+        "permissions": "json: unknown field \"asker_image\"; read without field asker_image"
+      }
+    },
+    "0.9.1-preview.4": {
+      "commit": "7641e3c4e0afb2586386d99f20e91dddd26605a5",
+      "file": "application.json",
+      "profile": "asks-application@13",
+      "keys": [
+        "application.agent_enrollment",
+        "application.agent_update",
+        "application.command.once",
+        "box.folder.change",
+        "content.replace",
+        "download.reach",
+        "engine.install",
+        "messages.full_tools",
+        "registry.program.review",
+        "rights.change",
+        "rights.first_use",
+        "rights.register",
+        "runtime.machine.pair",
+        "runtime.machine.run_models",
+        "setup.models",
+        "system.securitylog.read"
+      ],
+      "slots": {
+        "application.agent_enrollment": [
+          "program",
+          "title"
+        ],
+        "application.agent_update": [
+          "code",
+          "members",
+          "memberslast",
+          "membersmore"
+        ],
+        "application.command.once": [
+          "code",
+          "command",
+          "operation",
+          "operationmore",
+          "program",
+          "until"
+        ],
+        "box.folder.change": [
+          "box",
+          "folder"
+        ],
+        "content.replace": [
+          "code",
+          "replacement",
+          "target",
+          "until"
+        ],
+        "download.reach": [
+          "host"
+        ],
+        "engine.install": [
+          "code",
+          "engine",
+          "publisher",
+          "until"
+        ],
+        "messages.full_tools": [
+          "code",
+          "receiver",
+          "receiverchat",
+          "sender",
+          "senderchat",
+          "until"
+        ],
+        "registry.program.review": [
+          "occurrence",
+          "target_01",
+          "version"
+        ],
+        "rights.change": [
+          "action",
+          "change",
+          "code",
+          "program",
+          "requester",
+          "resource",
+          "until"
+        ],
+        "rights.first_use": [
+          "action",
+          "program",
+          "resource"
+        ],
+        "rights.register": [
+          "rights"
+        ],
+        "runtime.machine.pair": [
+          "binding",
+          "check",
+          "code",
+          "given",
+          "givenmore",
+          "givenreplacement",
+          "givensource",
+          "peer",
+          "received",
+          "receivedmore",
+          "receivedreplacement",
+          "receivedsource",
+          "until"
+        ],
+        "runtime.machine.run_models": [
+          "machine"
+        ],
+        "setup.models": [
+          "code",
+          "code_plan",
+          "code_ref",
+          "code_source",
+          "occurrence",
+          "picture",
+          "picture_bytes",
+          "picture_licenses",
+          "picture_package_licenses",
+          "picture_permissions",
+          "picture_ref",
+          "requester",
+          "target_01",
+          "target_02",
+          "target_03",
+          "target_04",
+          "target_05",
+          "target_06",
+          "target_07",
+          "target_08",
+          "target_09",
+          "target_10",
+          "target_11",
+          "target_12",
+          "target_13",
+          "target_14",
+          "target_15",
+          "target_16",
+          "version"
+        ],
+        "system.securitylog.read": [
+          "code",
+          "until"
+        ]
+      },
+      "fields": [
+        "about",
+        "answered",
+        "answered_by",
+        "asked",
+        "asker",
+        "content",
+        "id",
+        "kept",
+        "key",
+        "option",
+        "options",
+        "permission",
+        "program_description",
+        "program_original_name",
+        "publisher",
+        "publisher_trusted",
+        "text",
+        "via",
+        "yes"
+      ],
+      "refused": {
+        "key-application.self_registered": "asks: invalid retained catalogue content",
+        "key-application.self_registered_no_requests": "asks: invalid retained catalogue content",
+        "permissions": "json: unknown field \"asker_image\"; read without field asker_image"
+      }
+    }
+  }
+}

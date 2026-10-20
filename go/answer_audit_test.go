@@ -45,7 +45,7 @@ func TestAnswerAuditKeepsEveryRecordedAnswerPastItsRecord(t *testing.T) {
 		t.Fatal(outcome, err)
 	}
 	*clock = clock.Add(time.Second)
-	kept, _, err := b.AskApplication("runtime", "openabstractions", "self", SelfRegisteredKey, map[string]string{"program": app, "title": "ComfyUI"}, listen.Seen{})
+	kept, _, err := b.AskApplication("runtime", "openabstractions", "self", SelfRegisteredNoRequestsKey, map[string]string{"program": app, "title": "ComfyUI"}, listen.Seen{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -87,7 +87,7 @@ func TestAnswerAuditKeepsEveryRecordedAnswerPastItsRecord(t *testing.T) {
 	}{
 		{shared.ID, wire.AnswerKindChoice, "", "keep", "Keep", wire.AnswererResponder, assistant},
 		{chosen.ID, wire.AnswerKindChoice, "", "keep", "Keep", wire.AnswererOperator, ""},
-		{kept.ID, wire.AnswerKindQuestion, SelfRegisteredKey, "keep", "keep", wire.AnswererOperator, ""},
+		{kept.ID, wire.AnswerKindQuestion, SelfRegisteredNoRequestsKey, "keep", "keep", wire.AnswererOperator, ""},
 		{allowed.ID, wire.AnswerKindQuestion, FirstUseKey, "allow", "allow", wire.AnswererResponder, assistant},
 		{refused.ID, wire.AnswerKindQuestion, FirstUseKey, "refuse", "refuse", wire.AnswererOperator, ""},
 	}

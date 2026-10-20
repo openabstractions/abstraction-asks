@@ -40,12 +40,19 @@ type legacyDelegatedAnswer struct {
 type book struct {
 	// dropped names each unreadable notification or notifier row the read
 	// left out, with its cause; it is never written.
-	dropped      []string
-	Asks         []*Record              `json:"asks"`
-	Profile      string                 `json:"profile,omitempty"`
-	Admissions   []applicationAdmission `json:"admissions,omitempty"`
-	Choices      []choiceAdmission      `json:"choices,omitempty"`
-	ChoiceTimeMs int64                  `json:"choice_time_ms,omitempty"`
+	dropped []string
+	// setAside holds the records this version cannot read, in file order;
+	// they decide nothing and every write carries their bytes back.
+	setAside []setAsideRecord
+	// setAsideAdmissions and setAsideChoices are the entries of those lists
+	// this version cannot use; they hold no key and every write carries them.
+	setAsideAdmissions []setAsideEntry
+	setAsideChoices    []setAsideEntry
+	Asks               []*Record              `json:"asks"`
+	Profile            string                 `json:"profile,omitempty"`
+	Admissions         []applicationAdmission `json:"admissions,omitempty"`
+	Choices            []choiceAdmission      `json:"choices,omitempty"`
+	ChoiceTimeMs       int64                  `json:"choice_time_ms,omitempty"`
 	// Delegated is version 7 and 8's audit of assistants' answers to shared
 	// ordinary choices; a read moves it into Answers.
 	Delegated        []legacyDelegatedAnswer `json:"delegated,omitempty"`
@@ -60,11 +67,23 @@ type book struct {
 	// partition (ASK-N1, ASK-N6); they share the ordinary time floor.
 	Notifications []notificationAdmission `json:"notifications,omitempty"`
 	Notifiers     []notifier              `json:"notifiers,omitempty"`
+	// Imported is the state of the previous Book file when this file was
+	// created from it.
+	Imported *importMark `json:"imported,omitempty"`
+	// RetiredAnswers names the answered records retired because an older
+	// version ran in between and their receipt is gone; a read sets them
+	// aside, so they decide nothing.
+	RetiredAnswers []string `json:"retired_answers,omitempty"`
 }
 
 type Book struct {
-	mu                 bookMutex
-	path               string
+	mu   bookMutex
+	path string
+	// own marks BookFileName opened by OpenApplicationBook.
+	own bool
+	// rightsUnknown holds every read that decides and every change until
+	// OpenAfterRights has compared the Book with the rights state.
+	rightsUnknown      bool
 	decided            map[string]chan struct{}
 	liveWaits          map[string]int
 	liveWaitCount      int

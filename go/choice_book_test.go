@@ -328,7 +328,7 @@ func TestOrdinaryProfileMigrationAndStructuredRefusal(t *testing.T) {
 	for _, profile := range []string{structuredApplicationProfile, ApplicationProfile} {
 		f := book{Profile: profile, Asks: []*Record{{ID: "bad", Asker: "runtime", Key: FirstUseKey, Asked: time.Now()}}}
 		data, _ := json.Marshal(f)
-		if _, err := decodeApplication(data); err == nil {
+		if !decidesNothing(data) {
 			t.Fatal("missing structured target accepted", profile)
 		}
 	}

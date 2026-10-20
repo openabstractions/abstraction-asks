@@ -4933,13 +4933,15 @@ class Refusal(ValueError):
 
 
 class _Reader:
-    __slots__ = ("buf", "pos", "depth", "limit")
+    __slots__ = ("buf", "pos", "depth", "proven", "proven_end", "limit")
 
     def __init__(self, buf):
         self.buf = buf
         self.pos = 0
         self.depth = 0
         self.limit = _DEPTH_LIMIT
+        self.proven = 0
+        self.proven_end = 0
 
     def refuse(self, word):
         return Refusal(word, self.pos)
@@ -15579,7 +15581,6 @@ def _encode_question_at(v, depth):
     _check_question(v, depth, _DEPTH_LIMIT)
     out = bytearray()
     _write_question(out, v, depth)
-    _decode_question_at(out, depth, _DEPTH_LIMIT)
     return bytes(out)
 
 
@@ -15614,7 +15615,6 @@ def _encode_request_at(v, depth):
     _check_request(v, depth, _DEPTH_LIMIT)
     out = bytearray()
     _write_request(out, v, depth)
-    _decode_request_at(out, depth, _DEPTH_LIMIT)
     return bytes(out)
 
 
@@ -15649,7 +15649,6 @@ def _encode_answer_at(v, depth):
     _check_answer(v, depth, _DEPTH_LIMIT)
     out = bytearray()
     _write_answer(out, v, depth)
-    _decode_answer_at(out, depth, _DEPTH_LIMIT)
     return bytes(out)
 
 
@@ -15684,7 +15683,6 @@ def _encode_record_metadata_at(v, depth):
     _check_record_metadata(v, depth, _DEPTH_LIMIT)
     out = bytearray()
     _write_record_metadata(out, v, depth)
-    _decode_record_metadata_at(out, depth, _DEPTH_LIMIT)
     return bytes(out)
 
 
@@ -15719,7 +15717,6 @@ def _encode_response_metadata_at(v, depth):
     _check_response_metadata(v, depth, _DEPTH_LIMIT)
     out = bytearray()
     _write_response_metadata(out, v, depth)
-    _decode_response_metadata_at(out, depth, _DEPTH_LIMIT)
     return bytes(out)
 
 
@@ -15754,7 +15751,6 @@ def _encode_application_question_at(v, depth):
     _check_application_question(v, depth, _DEPTH_LIMIT)
     out = bytearray()
     _write_application_question(out, v, depth)
-    _decode_application_question_at(out, depth, _DEPTH_LIMIT)
     return bytes(out)
 
 
@@ -15789,7 +15785,6 @@ def _encode_question_observation_at(v, depth):
     _check_question_observation(v, depth, _DEPTH_LIMIT)
     out = bytearray()
     _write_question_observation(out, v, depth)
-    _decode_question_observation_at(out, depth, _DEPTH_LIMIT)
     return bytes(out)
 
 
@@ -15824,7 +15819,6 @@ def _encode_operator_page_at(v, depth):
     _check_operator_page(v, depth, _DEPTH_LIMIT)
     out = bytearray()
     _write_operator_page(out, v, depth)
-    _decode_operator_page_at(out, depth, _DEPTH_LIMIT)
     return bytes(out)
 
 
@@ -15859,7 +15853,6 @@ def _encode_operator_decision_at(v, depth):
     _check_operator_decision(v, depth, _DEPTH_LIMIT)
     out = bytearray()
     _write_operator_decision(out, v, depth)
-    _decode_operator_decision_at(out, depth, _DEPTH_LIMIT)
     return bytes(out)
 
 
@@ -15894,7 +15887,6 @@ def _encode_operator_retirement_at(v, depth):
     _check_operator_retirement(v, depth, _DEPTH_LIMIT)
     out = bytearray()
     _write_operator_retirement(out, v, depth)
-    _decode_operator_retirement_at(out, depth, _DEPTH_LIMIT)
     return bytes(out)
 
 
@@ -15929,7 +15921,6 @@ def _encode_operator_question_at(v, depth):
     _check_operator_question(v, depth, _DEPTH_LIMIT)
     out = bytearray()
     _write_operator_question(out, v, depth)
-    _decode_operator_question_at(out, depth, _DEPTH_LIMIT)
     return bytes(out)
 
 
@@ -15964,7 +15955,6 @@ def _encode_attributed_question_at(v, depth):
     _check_attributed_question(v, depth, _DEPTH_LIMIT)
     out = bytearray()
     _write_attributed_question(out, v, depth)
-    _decode_attributed_question_at(out, depth, _DEPTH_LIMIT)
     return bytes(out)
 
 
@@ -15999,7 +15989,6 @@ def _encode_permission_target_at(v, depth):
     _check_permission_target(v, depth, _DEPTH_LIMIT)
     out = bytearray()
     _write_permission_target(out, v, depth)
-    _decode_permission_target_at(out, depth, _DEPTH_LIMIT)
     return bytes(out)
 
 
@@ -16034,7 +16023,6 @@ def _encode_permission_request_at(v, depth):
     _check_permission_request(v, depth, _DEPTH_LIMIT)
     out = bytearray()
     _write_permission_request(out, v, depth)
-    _decode_permission_request_at(out, depth, _DEPTH_LIMIT)
     return bytes(out)
 
 
@@ -16069,7 +16057,6 @@ def _encode_question_details_at(v, depth):
     _check_question_details(v, depth, _DEPTH_LIMIT)
     out = bytearray()
     _write_question_details(out, v, depth)
-    _decode_question_details_at(out, depth, _DEPTH_LIMIT)
     return bytes(out)
 
 
@@ -16104,7 +16091,6 @@ def _encode_question_asker_at(v, depth):
     _check_question_asker(v, depth, _DEPTH_LIMIT)
     out = bytearray()
     _write_question_asker(out, v, depth)
-    _decode_question_asker_at(out, depth, _DEPTH_LIMIT)
     return bytes(out)
 
 
@@ -16139,7 +16125,6 @@ def _encode_catalogue_content_at(v, depth):
     _check_catalogue_content(v, depth, _DEPTH_LIMIT)
     out = bytearray()
     _write_catalogue_content(out, v, depth)
-    _decode_catalogue_content_at(out, depth, _DEPTH_LIMIT)
     return bytes(out)
 
 
@@ -16174,7 +16159,6 @@ def _encode_question_content_at(v, depth):
     _check_question_content(v, depth, _DEPTH_LIMIT)
     out = bytearray()
     _write_question_content(out, v, depth)
-    _decode_question_content_at(out, depth, _DEPTH_LIMIT)
     return bytes(out)
 
 
@@ -16209,7 +16193,6 @@ def _encode_occurrence_change_at(v, depth):
     _check_occurrence_change(v, depth, _DEPTH_LIMIT)
     out = bytearray()
     _write_occurrence_change(out, v, depth)
-    _decode_occurrence_change_at(out, depth, _DEPTH_LIMIT)
     return bytes(out)
 
 
@@ -16244,7 +16227,6 @@ def _encode_occurrence_change_page_at(v, depth):
     _check_occurrence_change_page(v, depth, _DEPTH_LIMIT)
     out = bytearray()
     _write_occurrence_change_page(out, v, depth)
-    _decode_occurrence_change_page_at(out, depth, _DEPTH_LIMIT)
     return bytes(out)
 
 
@@ -16279,7 +16261,6 @@ def _encode_request_ref_at(v, depth):
     _check_request_ref(v, depth, _DEPTH_LIMIT)
     out = bytearray()
     _write_request_ref(out, v, depth)
-    _decode_request_ref_at(out, depth, _DEPTH_LIMIT)
     return bytes(out)
 
 
@@ -16314,7 +16295,6 @@ def _encode_choice_option_at(v, depth):
     _check_choice_option(v, depth, _DEPTH_LIMIT)
     out = bytearray()
     _write_choice_option(out, v, depth)
-    _decode_choice_option_at(out, depth, _DEPTH_LIMIT)
     return bytes(out)
 
 
@@ -16349,7 +16329,6 @@ def _encode_choice_request_at(v, depth):
     _check_choice_request(v, depth, _DEPTH_LIMIT)
     out = bytearray()
     _write_choice_request(out, v, depth)
-    _decode_choice_request_at(out, depth, _DEPTH_LIMIT)
     return bytes(out)
 
 
@@ -16384,7 +16363,6 @@ def _encode_choice_answer_at(v, depth):
     _check_choice_answer(v, depth, _DEPTH_LIMIT)
     out = bytearray()
     _write_choice_answer(out, v, depth)
-    _decode_choice_answer_at(out, depth, _DEPTH_LIMIT)
     return bytes(out)
 
 
@@ -16419,7 +16397,6 @@ def _encode_choice_observation_at(v, depth):
     _check_choice_observation(v, depth, _DEPTH_LIMIT)
     out = bytearray()
     _write_choice_observation(out, v, depth)
-    _decode_choice_observation_at(out, depth, _DEPTH_LIMIT)
     return bytes(out)
 
 
@@ -16454,7 +16431,6 @@ def _encode_choice_acknowledgement_at(v, depth):
     _check_choice_acknowledgement(v, depth, _DEPTH_LIMIT)
     out = bytearray()
     _write_choice_acknowledgement(out, v, depth)
-    _decode_choice_acknowledgement_at(out, depth, _DEPTH_LIMIT)
     return bytes(out)
 
 
@@ -16489,7 +16465,6 @@ def _encode_choice_record_at(v, depth):
     _check_choice_record(v, depth, _DEPTH_LIMIT)
     out = bytearray()
     _write_choice_record(out, v, depth)
-    _decode_choice_record_at(out, depth, _DEPTH_LIMIT)
     return bytes(out)
 
 
@@ -16524,7 +16499,6 @@ def _encode_choice_page_at(v, depth):
     _check_choice_page(v, depth, _DEPTH_LIMIT)
     out = bytearray()
     _write_choice_page(out, v, depth)
-    _decode_choice_page_at(out, depth, _DEPTH_LIMIT)
     return bytes(out)
 
 
@@ -16559,7 +16533,6 @@ def _encode_choice_read_at(v, depth):
     _check_choice_read(v, depth, _DEPTH_LIMIT)
     out = bytearray()
     _write_choice_read(out, v, depth)
-    _decode_choice_read_at(out, depth, _DEPTH_LIMIT)
     return bytes(out)
 
 
@@ -16594,7 +16567,6 @@ def _encode_choice_decision_at(v, depth):
     _check_choice_decision(v, depth, _DEPTH_LIMIT)
     out = bytearray()
     _write_choice_decision(out, v, depth)
-    _decode_choice_decision_at(out, depth, _DEPTH_LIMIT)
     return bytes(out)
 
 
@@ -16629,7 +16601,6 @@ def _encode_choice_details_at(v, depth):
     _check_choice_details(v, depth, _DEPTH_LIMIT)
     out = bytearray()
     _write_choice_details(out, v, depth)
-    _decode_choice_details_at(out, depth, _DEPTH_LIMIT)
     return bytes(out)
 
 
@@ -16664,7 +16635,6 @@ def _encode_answer_entry_at(v, depth):
     _check_answer_entry(v, depth, _DEPTH_LIMIT)
     out = bytearray()
     _write_answer_entry(out, v, depth)
-    _decode_answer_entry_at(out, depth, _DEPTH_LIMIT)
     return bytes(out)
 
 
@@ -16699,7 +16669,6 @@ def _encode_answer_entry_page_at(v, depth):
     _check_answer_entry_page(v, depth, _DEPTH_LIMIT)
     out = bytearray()
     _write_answer_entry_page(out, v, depth)
-    _decode_answer_entry_page_at(out, depth, _DEPTH_LIMIT)
     return bytes(out)
 
 
@@ -16734,7 +16703,6 @@ def _encode_answer_content_at(v, depth):
     _check_answer_content(v, depth, _DEPTH_LIMIT)
     out = bytearray()
     _write_answer_content(out, v, depth)
-    _decode_answer_content_at(out, depth, _DEPTH_LIMIT)
     return bytes(out)
 
 
@@ -16769,7 +16737,6 @@ def _encode_answer_content_page_at(v, depth):
     _check_answer_content_page(v, depth, _DEPTH_LIMIT)
     out = bytearray()
     _write_answer_content_page(out, v, depth)
-    _decode_answer_content_page_at(out, depth, _DEPTH_LIMIT)
     return bytes(out)
 
 
@@ -16804,7 +16771,6 @@ def _encode_answerable_choice_at(v, depth):
     _check_answerable_choice(v, depth, _DEPTH_LIMIT)
     out = bytearray()
     _write_answerable_choice(out, v, depth)
-    _decode_answerable_choice_at(out, depth, _DEPTH_LIMIT)
     return bytes(out)
 
 
@@ -16839,7 +16805,6 @@ def _encode_answerable_choice_page_at(v, depth):
     _check_answerable_choice_page(v, depth, _DEPTH_LIMIT)
     out = bytearray()
     _write_answerable_choice_page(out, v, depth)
-    _decode_answerable_choice_page_at(out, depth, _DEPTH_LIMIT)
     return bytes(out)
 
 
@@ -16874,7 +16839,6 @@ def _encode_responder_decision_at(v, depth):
     _check_responder_decision(v, depth, _DEPTH_LIMIT)
     out = bytearray()
     _write_responder_decision(out, v, depth)
-    _decode_responder_decision_at(out, depth, _DEPTH_LIMIT)
     return bytes(out)
 
 
@@ -16909,7 +16873,6 @@ def _encode_permission_intent_at(v, depth):
     _check_permission_intent(v, depth, _DEPTH_LIMIT)
     out = bytearray()
     _write_permission_intent(out, v, depth)
-    _decode_permission_intent_at(out, depth, _DEPTH_LIMIT)
     return bytes(out)
 
 
@@ -16944,7 +16907,6 @@ def _encode_permission_observation_at(v, depth):
     _check_permission_observation(v, depth, _DEPTH_LIMIT)
     out = bytearray()
     _write_permission_observation(out, v, depth)
-    _decode_permission_observation_at(out, depth, _DEPTH_LIMIT)
     return bytes(out)
 
 
@@ -16979,7 +16941,6 @@ def _encode_typed_permission_details_at(v, depth):
     _check_typed_permission_details(v, depth, _DEPTH_LIMIT)
     out = bytearray()
     _write_typed_permission_details(out, v, depth)
-    _decode_typed_permission_details_at(out, depth, _DEPTH_LIMIT)
     return bytes(out)
 
 
@@ -17014,7 +16975,6 @@ def _encode_pending_question_at(v, depth):
     _check_pending_question(v, depth, _DEPTH_LIMIT)
     out = bytearray()
     _write_pending_question(out, v, depth)
-    _decode_pending_question_at(out, depth, _DEPTH_LIMIT)
     return bytes(out)
 
 
@@ -17049,7 +17009,6 @@ def _encode_permission_display_selection_at(v, depth):
     _check_permission_display_selection(v, depth, _DEPTH_LIMIT)
     out = bytearray()
     _write_permission_display_selection(out, v, depth)
-    _decode_permission_display_selection_at(out, depth, _DEPTH_LIMIT)
     return bytes(out)
 
 
@@ -17084,7 +17043,6 @@ def _encode_permission_display_at(v, depth):
     _check_permission_display(v, depth, _DEPTH_LIMIT)
     out = bytearray()
     _write_permission_display(out, v, depth)
-    _decode_permission_display_at(out, depth, _DEPTH_LIMIT)
     return bytes(out)
 
 
@@ -17119,7 +17077,6 @@ def _encode_notification_action_at(v, depth):
     _check_notification_action(v, depth, _DEPTH_LIMIT)
     out = bytearray()
     _write_notification_action(out, v, depth)
-    _decode_notification_action_at(out, depth, _DEPTH_LIMIT)
     return bytes(out)
 
 
@@ -17154,7 +17111,6 @@ def _encode_notification_request_at(v, depth):
     _check_notification_request(v, depth, _DEPTH_LIMIT)
     out = bytearray()
     _write_notification_request(out, v, depth)
-    _decode_notification_request_at(out, depth, _DEPTH_LIMIT)
     return bytes(out)
 
 
@@ -17189,7 +17145,6 @@ def _encode_notification_result_at(v, depth):
     _check_notification_result(v, depth, _DEPTH_LIMIT)
     out = bytearray()
     _write_notification_result(out, v, depth)
-    _decode_notification_result_at(out, depth, _DEPTH_LIMIT)
     return bytes(out)
 
 
@@ -17224,7 +17179,6 @@ def _encode_notification_observation_at(v, depth):
     _check_notification_observation(v, depth, _DEPTH_LIMIT)
     out = bytearray()
     _write_notification_observation(out, v, depth)
-    _decode_notification_observation_at(out, depth, _DEPTH_LIMIT)
     return bytes(out)
 
 
@@ -17259,7 +17213,6 @@ def _encode_notification_record_at(v, depth):
     _check_notification_record(v, depth, _DEPTH_LIMIT)
     out = bytearray()
     _write_notification_record(out, v, depth)
-    _decode_notification_record_at(out, depth, _DEPTH_LIMIT)
     return bytes(out)
 
 
@@ -17294,7 +17247,6 @@ def _encode_notification_page_at(v, depth):
     _check_notification_page(v, depth, _DEPTH_LIMIT)
     out = bytearray()
     _write_notification_page(out, v, depth)
-    _decode_notification_page_at(out, depth, _DEPTH_LIMIT)
     return bytes(out)
 
 
@@ -17329,7 +17281,6 @@ def _encode_notification_read_at(v, depth):
     _check_notification_read(v, depth, _DEPTH_LIMIT)
     out = bytearray()
     _write_notification_read(out, v, depth)
-    _decode_notification_read_at(out, depth, _DEPTH_LIMIT)
     return bytes(out)
 
 
@@ -17364,7 +17315,6 @@ def _encode_notification_decision_at(v, depth):
     _check_notification_decision(v, depth, _DEPTH_LIMIT)
     out = bytearray()
     _write_notification_decision(out, v, depth)
-    _decode_notification_decision_at(out, depth, _DEPTH_LIMIT)
     return bytes(out)
 
 
@@ -17399,7 +17349,6 @@ def _encode_notifier_day_at(v, depth):
     _check_notifier_day(v, depth, _DEPTH_LIMIT)
     out = bytearray()
     _write_notifier_day(out, v, depth)
-    _decode_notifier_day_at(out, depth, _DEPTH_LIMIT)
     return bytes(out)
 
 
@@ -17434,7 +17383,6 @@ def _encode_notifier_count_at(v, depth):
     _check_notifier_count(v, depth, _DEPTH_LIMIT)
     out = bytearray()
     _write_notifier_count(out, v, depth)
-    _decode_notifier_count_at(out, depth, _DEPTH_LIMIT)
     return bytes(out)
 
 
@@ -17469,7 +17417,6 @@ def _encode_notifier_page_at(v, depth):
     _check_notifier_page(v, depth, _DEPTH_LIMIT)
     out = bytearray()
     _write_notifier_page(out, v, depth)
-    _decode_notifier_page_at(out, depth, _DEPTH_LIMIT)
     return bytes(out)
 
 
@@ -17504,7 +17451,6 @@ def _encode_notification_change_page_at(v, depth):
     _check_notification_change_page(v, depth, _DEPTH_LIMIT)
     out = bytearray()
     _write_notification_change_page(out, v, depth)
-    _decode_notification_change_page_at(out, depth, _DEPTH_LIMIT)
     return bytes(out)
 
 

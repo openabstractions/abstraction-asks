@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/openabstractions/abstraction-asks/go/client"
+	"github.com/openabstractions/abstraction-identity/go/testwait"
 	"github.com/openabstractions/abstraction-identity/listen"
 	"os"
 	"runtime"
@@ -55,7 +56,7 @@ func (c *eofConn) Read(p []byte) (int, error) {
 	}
 	return n, e
 }
-func TestApplicationDisconnectReleasesSlotPreservesAdmission(t *testing.T) {
+func TestApplicationDisconnectEndsTheWaitPreservesAdmission(t *testing.T) {
 	if runtime.GOOS == "darwin" {
 		t.Skip("current Program proof limitation")
 	}
@@ -112,8 +113,11 @@ func TestApplicationDisconnectReleasesSlotPreservesAdmission(t *testing.T) {
 	case <-time.After(2 * time.Second):
 		t.Fatal("observation did not begin shared disconnect wait")
 	}
-	if len(h.slots) != 1 {
-		t.Fatal("missing active slot")
+	// The observation is inside its wait, charged in the Book's answer gate, and a
+	// declared wait holds no place.
+	testwait.Until(t, "the observation holds its wait", func() bool { return b.Gate().Waiting() == 1 })
+	if len(h.slots) != 0 {
+		t.Fatalf("a declared wait holds %d places", len(h.slots))
 	}
 	cancel()
 	select {
@@ -124,6 +128,8 @@ func TestApplicationDisconnectReleasesSlotPreservesAdmission(t *testing.T) {
 	case <-time.After(2 * time.Second):
 		t.Fatal("caller did not cancel")
 	}
+	// The caller's disconnect ends the handler's wait and gives its charge back.
+	testwait.Until(t, "the observation leaves its wait", func() bool { return b.Gate().Waiting() == 0 })
 	waitEmpty()
 	replay, e := c.AskContext(context.Background(), question())
 	if e != nil || replay.Outcome != client.ObservationOutcomePending || replay.Answer.ID != admitted.Answer.ID {

@@ -36,6 +36,16 @@ func (s *responderObserveTestTransport) ExchangeFrame(frame []byte) ([]byte, err
 	return reply, err
 }
 
+// ExchangeFrameTimed counts a call that carries its caller's timeout_ms.
+func (s *responderObserveTestTransport) ExchangeFrameTimed(frame []byte, timed func(int64) ([]byte, error)) ([]byte, error) {
+	s.sent.Add(1)
+	reply, err := s.ExchangeFrameTimedContext(s.ctx, frame, timed)
+	if len(reply) != 0 {
+		s.received.Add(1)
+	}
+	return reply, err
+}
+
 func (s *responderObserveTestTransport) ExchangeFrameParked(frame []byte, _ func(int64) ([]byte, error), park func(*int64) ([]byte, error)) ([]byte, bool, error) {
 	reply, expired, err := s.ExchangeFrameParkedContext(s.parked, frame, func(int64) ([]byte, error) {
 		return nil, errors.New("native responder did not negotiate parking")

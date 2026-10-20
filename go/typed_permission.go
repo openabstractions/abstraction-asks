@@ -40,6 +40,7 @@ func ValidTypedPermission(p TypedPermission) bool {
 func PermissionEffectDigest(e rightswire.PermissionEffect) string {
 	return typedpermission.PermissionEffectDigest(e)
 }
+
 // CloneTypedPermission copies p through the generated codecs; a value the
 // codec refuses is the error.
 func CloneTypedPermission(p TypedPermission) (TypedPermission, error) {
@@ -178,7 +179,7 @@ func (b *Book) askTypedPermission(scope, display, requestKey string, p TypedPerm
 				continue
 			}
 			if r.Pending() || paceRefusal && r.Option == "refuse" && b.clock().Before(r.Answered.Add(10*time.Minute)) {
-				if len(f.Admissions) >= MaxApplicationAdmissions || f.applicationShareFull(recordShare(r, scope), false) {
+				if f.admissionCount() >= MaxApplicationAdmissions || f.applicationShareFull(recordShare(r, scope), false) {
 					return ErrApplicationCapacity
 				}
 				out = *r
@@ -187,12 +188,12 @@ func (b *Book) askTypedPermission(scope, display, requestKey string, p TypedPerm
 				return nil
 			}
 		}
-		if len(f.Admissions) >= MaxApplicationAdmissions || len(f.Asks) >= MaxApplicationAdmissions ||
+		if f.admissionCount() >= MaxApplicationAdmissions || len(f.Asks)+len(f.setAside) >= MaxApplicationAdmissions ||
 			f.applicationShareFull(programShare(p.Effect.Subject.Program, scope), true) {
-			return ErrApplicationCapacity // the partition, or one program's share (ASK-P5)
+			return f.capacityRefusal() // the partition, or one program's share
 		}
 		publisher = publisher.recorded()
-		out = Record{ID: random(16), Asker: display, Key: TypedPermissionKey, About: p.Effect.Subject.Program, Text: "OA permission request", Options: options, Asked: b.clock().UTC(), Via: via, Publisher: publisher.Subject, PublisherTrusted: publisher.Trusted, ProgramDescription: publisher.Description, ProgramOriginalName: publisher.OriginalName, TypedPermission: &p}
+		out = Record{ID: random(16), Asker: display, Key: TypedPermissionKey, About: p.Effect.Subject.Program, Text: "OA permission request", Options: options, Asked: b.clock().UTC(), Via: via, Publisher: publisher.Subject, PublisherTrusted: publisher.Trusted, ProgramDescription: publisher.Description, ProgramOriginalName: publisher.OriginalName, TypedPermission: &p, AskerImage: publisher.Image}
 		copy := out
 		f.Asks = append(f.Asks, &copy)
 		f.Admissions = append(f.Admissions, applicationAdmission{Scope: scope, Key: requestKey, Fingerprint: fingerprint, ID: out.ID, ProgramHash: recordProgramHash(&out)})

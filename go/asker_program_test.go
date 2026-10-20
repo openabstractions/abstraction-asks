@@ -71,14 +71,14 @@ func TestApplicationAskerProgramProfile(t *testing.T) {
 		t.Fatalf("expected version 7: %s %v", current, err)
 	}
 	older := withoutProgramHashes(bytes.Replace(current, []byte(`"`+ApplicationProfile+`"`), []byte(`"asks-application@5"`), 1))
-	if _, err := decodeApplication(older); err == nil {
+	if !decidesNothing(older) {
 		t.Fatal("version 5 must refuse an asker program")
 	}
 	renamed := bytes.Replace(current, []byte(`"asker":"editor.exe"`), []byte(`"asker":"other.exe"`), 1)
 	if bytes.Equal(renamed, current) {
 		t.Fatal("fixture did not change the asker")
 	}
-	if _, err := decodeApplication(renamed); err == nil {
+	if !decidesNothing(renamed) {
 		t.Fatal("an asker that is not derived from its program must be refused")
 	}
 

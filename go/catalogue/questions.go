@@ -143,9 +143,15 @@ var Questions = []Question{
 	// path of the program that registered itself, bound from its connection;
 	// SelfRegistered reads the program and title back.
 	{Key: SelfRegisteredKey,
-		Text:    "Let {title} work with OpenAbstractions?",
+		Text:    "Let {title} use OpenAbstractions? {title} will be able to: {requests}. In {title}'s words: {purposes}. You can turn it off on the Apps page in OpenAbstractions.",
 		About:   "program",
-		Options: []Option{{Name: "keep", Yes: true}, {Name: "remove"}},
+		Options: []Option{{Name: "keep", Yes: true}, {Name: "not_now"}},
+		Closed:  true},
+	// The same question for an app whose manifest requests nothing.
+	{Key: SelfRegisteredNoRequestsKey,
+		Text:    "Let {title} use OpenAbstractions? You can turn it off on the Apps page in OpenAbstractions.",
+		About:   "program",
+		Options: []Option{{Name: "keep", Yes: true}, {Name: "not_now"}},
 		Closed:  true},
 	// The runtime admits this question as itself for one typed rights change
 	// an operator program other than the Panel window requested (rights
@@ -210,8 +216,13 @@ var Questions = []Question{
 // from its About slot and text. ok is false for any other question or a text
 // that does not read as the question's own sentence.
 func SelfRegistered(key, about, text string) (program, title string, ok bool) {
-	if key != SelfRegisteredKey || about == "" {
+	if !IsSelfRegistered(key) || about == "" {
 		return "", "", false
+	}
+	if rest, found := strings.CutPrefix(text, "Let "); found {
+		if title, _, found = strings.Cut(rest, " use OpenAbstractions?"); found && title != "" {
+			return about, title, true
+		}
 	}
 	// Questions retained from earlier releases keep their original wording.
 	if rest, found := strings.CutPrefix(text, "Let "); found {
@@ -238,6 +249,24 @@ func SelfRegistered(key, about, text string) (program, title string, ok bool) {
 // SelfRegisteredKey is the existing person-only Keep question for a pending
 // program registration, including a legacy self-registered application.
 const SelfRegisteredKey = "application.self_registered"
+
+// retainedOptions are options that records asked by earlier releases carry.
+// A new question never offers them; an answer with one still reads.
+var retainedOptions = map[string][]Option{SelfRegisteredKey: {{Name: "remove"}}}
+
+// SelfRegisteredSeparator joins the lines of the requests and purposes
+// slots of SelfRegisteredKey; the popup shows one line each.
+const SelfRegisteredSeparator = "; "
+
+// SelfRegisteredNoRequestsKey is SelfRegisteredKey for an app whose manifest
+// requests nothing.
+const SelfRegisteredNoRequestsKey = "application.self_registered_no_requests"
+
+// IsSelfRegistered reports whether key is one of the self-registration
+// questions.
+func IsSelfRegistered(key string) bool {
+	return key == SelfRegisteredKey || key == SelfRegisteredNoRequestsKey
+}
 
 const AgentEnrollmentKey = "application.agent_enrollment"
 
@@ -284,7 +313,7 @@ const ApplicationCommandOnceKey = "application.command.once"
 // first-use, typed permission and system-access questions and its question
 // about a self-registered app (ASK-R2, ASK-S1, ASK-R11).
 func RuntimeOnlyKey(key string) bool {
-	return key == ProgramReviewKey || key == SetupModelsKey || key == FirstUseKey || key == TypedPermissionKey || key == SystemSecurityLogKey || key == SelfRegisteredKey || key == AgentEnrollmentKey || key == AgentUpdateKey || key == PairingKey || key == ApplicationCommandOnceKey || key == RightsChangeKey || key == MessagesFullToolsKey || key == EngineInstallKey
+	return key == ProgramReviewKey || key == SetupModelsKey || key == FirstUseKey || key == TypedPermissionKey || key == SystemSecurityLogKey || IsSelfRegistered(key) || key == AgentEnrollmentKey || key == AgentUpdateKey || key == PairingKey || key == ApplicationCommandOnceKey || key == RightsChangeKey || key == MessagesFullToolsKey || key == EngineInstallKey
 }
 
 // FirstUse reads the program, action and resource of a first-use question from
@@ -327,7 +356,7 @@ func (q Question) Option(name string) (Option, bool) {
 	if q.Key != TypedPermissionKey && !q.Closed {
 		options = append(options, Never)
 	}
-	for _, o := range options {
+	for _, o := range append(options, retainedOptions[q.Key]...) {
 		if o.Name == name {
 			return o, true
 		}

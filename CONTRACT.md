@@ -279,6 +279,25 @@ MUST remain readable under the retained field/decoding rules in
 their next edit. No migration from deprecated native state occurs, and an
 older reader MUST refuse a later profile before mutation.
 
+**[ASK-P6] Each Book form has its own file.** From `asks-application@14`
+the runtime keeps its Book in `asks/application-14.json` and never writes or
+renames `asks/application.json`, the file of the versions before. A version
+whose writer produces a form the last published reader refuses MUST move to a
+new file name and profile and import the previous file once; every new
+profile name gets a new file name. The import runs at the first start that
+finds no file of its own. The Windows update stops the earlier runtime before
+this version starts, so the previous file holds every answer of the earlier
+version at the import. An earlier version that runs again later records its
+answers in its own file only, and this version asks those questions again
+when needed. A record or list entry this reader
+cannot use is set aside and carried byte for byte. This version's own file
+that does not read as a whole is kept beside itself as `<name>.bad-<stamp>`;
+a file of a later profile is refused unchanged. When the previous file
+changed since the Book recorded it, answers that give something and whose
+receipt is gone from the rights state are withdrawn. When the epoch of the
+rights decisions file changed, the Book is kept aside whole and starts from
+the previous file only if that file changed since.
+
 The current format retains bounded native ownership provenance on new
 application, choice and notification admissions. Rows from previous versions
 retain their scope, IDs, outcomes and operator access; replay through the exact
@@ -1177,8 +1196,10 @@ that deny with no expiry, and the person's later removal of it or a new yes
 ends it.
 
 **[ASK-R11] Only the person answers whether to keep a pending program.**
-The existing catalogue question `application.self_registered` ("<program> was
-added to OpenAbstractions as <title>. Keep it?") is admitted by the runtime
+The catalogue question `application.self_registered` ("Let <title> use
+OpenAbstractions?", then "<title> will be able to:" and one line per request
+in the app's manifest, in the definition table's words, then "You can turn it
+off on the Apps page in OpenAbstractions.") is admitted by the runtime
 only for the current pending registration. This includes an operator-authorized
 registry@3 PROGRAM with provider facets and an `applications@2` entry registered
 under the account-wide default (rights RIGHTS-R22). Operator authorization
@@ -1189,8 +1210,20 @@ program path: the held Registration image, or the program the platform proved
 for the `applications@2` registering connection, whatever spelling the descriptor gives
 its program. The runtime records the publisher from that same captured source,
 so a prompt names the program by its stem and shows
-that path and publisher. It records no asker program. It is closed: its options are exactly
-`keep` and `remove`, with no `never`. The application profile refuses it
+that path and publisher. Its `requests` slot joins the request lines with
+"; " and lists repeated words once; its `purposes` slot holds the app's own
+purpose sentence for each request. The Details list every request under
+"<title> will be able to:", one line each: the request words, then the
+app's sentence in quotation marks when it gave one, with the quotation
+marks inside the sentence made single. A list that
+does not fit its slot ends in "and N more, listed under Details", and the
+window's Details list every request Allow grants, read from the runtime by
+the question's id. An app whose manifest
+requests nothing gets `application.self_registered_no_requests`, which has
+the heading and the Apps-page sentence only. It records no asker program.
+It is closed: a new question offers exactly `keep` (Allow) and `not_now`
+(Not now), with no `never`. A `remove` answer recorded by an earlier
+release still reads and still acts as Remove below. The application profile refuses it
 with `forbidden`, as it refuses `rights.first_use`. No answerer may answer
 it, enrolled or delegated, since it vouches for app-written title text; only
 the operator profile records its answer. Each registration has its own
@@ -1201,9 +1234,18 @@ Remove removes the current pending program registration (or its unconfirmed
 `applications@2` entries) and writes a Block on
 `application.register_self` for that program. Separately authorized operator
 management remains available; no `provider.manage` Block is invented.
-Closing the prompt or expiry
-answers nothing and leaves the entry unconfirmed. No default option exists,
-and Remove is never chosen by default. Like every operator prompt (ASK-O14),
+Not now writes no removal: the entry stays unconfirmed and the app's row
+reads "Not turned on yet". A `not_now` on `registry.program.review`, the
+question about a changed unsigned program, writes no rights state. The
+person's Connect of that program's image in the Panel is the same Allow:
+the runtime records `keep` as the operator's answer before the pin moves,
+on the pending question or over that operator's own `not_now`. A new
+registration of the same app raises
+nothing, and only Turn on brings the question back. A feature call takes
+the first-use path and raises that one permission's own question. An
+unanswered question that expires is asked again at the next registration.
+Closing the prompt or expiry answers nothing and leaves the entry
+unconfirmed. Remove is never chosen by default. Like every operator prompt (ASK-O14),
 the answer is the person's consent as shown, not proof that a person gave
 it; keeping or removing an entry grants and revokes no resource permission.
 

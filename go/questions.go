@@ -4,6 +4,7 @@ import (
 	"errors"
 	"github.com/openabstractions/abstraction-asks/go/catalogue"
 	"slices"
+	"time"
 )
 
 type Option = catalogue.Option
@@ -40,6 +41,24 @@ const maxSlot = catalogue.MaxSlot
 func validQuestionSlot(value string) bool { return catalogue.ValidQuestionSlot(value) }
 
 const SelfRegisteredKey = catalogue.SelfRegisteredKey
+
+// SelfRegisteredNoRequestsKey is catalogue.SelfRegisteredNoRequestsKey.
+const SelfRegisteredNoRequestsKey = catalogue.SelfRegisteredNoRequestsKey
+
+// SelfRegisteredSeparator is catalogue.SelfRegisteredSeparator.
+const SelfRegisteredSeparator = catalogue.SelfRegisteredSeparator
+
+// SelfRegisteredListHeader heads the requests of an app's question.
+func SelfRegisteredListHeader(title string) string { return catalogue.SelfRegisteredListHeader(title) }
+
+// SelfRegisteredLine is one request of an app's question in its Details.
+func SelfRegisteredLine(words, purpose string) string {
+	return catalogue.SelfRegisteredLine(words, purpose)
+}
+
+// IsSelfRegistered is catalogue.IsSelfRegistered.
+func IsSelfRegistered(key string) bool { return catalogue.IsSelfRegistered(key) }
+
 const AgentEnrollmentKey = catalogue.AgentEnrollmentKey
 const AgentUpdateKey = catalogue.AgentUpdateKey
 const SetupModelsKey = catalogue.SetupModelsKey
@@ -132,7 +151,7 @@ func (b *Book) WithdrawProgramReviewPredecessor(id, programSlot string, authoriz
 	}
 	record, outcome, err := b.retireApplicationSelected(id, authorize, true, func(record Record) bool {
 		q, ok := Find(record.Key)
-		return ok && record.Key == SelfRegisteredKey && RuntimeOnlyKey(q.Key) && record.AskerProgram == "" && record.Content != nil && record.About == programSlot && record.Content.Slots["program"] == programSlot
+		return ok && catalogue.IsSelfRegistered(record.Key) && RuntimeOnlyKey(q.Key) && record.AskerProgram == "" && record.Content != nil && record.About == programSlot && record.Content.Slots["program"] == programSlot
 	})
 	return record.ID == id && outcome == "retired", err
 }
@@ -143,9 +162,24 @@ func (b *Book) WithdrawRuntimeBound() ([]Record, error) {
 	}
 	b.mu.Lock()
 	defer b.mu.Unlock()
+	// The own Book withdraws them in OpenAfterRights.
+	if b.rightsUnknown {
+		return nil, nil
+	}
+	withdrawn, err := b.withdrawRuntimeBoundHeld()
+	if err != nil {
+		return nil, err
+	}
+	for _, r := range withdrawn {
+		b.settle(r.ID)
+	}
+	return withdrawn, nil
+}
+
+func (b *Book) withdrawRuntimeBoundHeld() ([]Record, error) {
 	var withdrawn []Record
 	unchanged := errors.New("asks: nothing runtime-bound pending")
-	err := b.changeApplication(func(f *book) error {
+	err := b.changeApplicationHeld(nil, func(f *book) error {
 		kept := f.Asks[:0]
 		for _, r := range f.Asks {
 			if q, ok := Find(r.Key); ok && q.RuntimeBound && r.Pending() || catalogue.Retired(r.Key) && r.Pending() {
@@ -165,9 +199,6 @@ func (b *Book) WithdrawRuntimeBound() ([]Record, error) {
 	}
 	if err != nil {
 		return nil, err
-	}
-	for _, r := range withdrawn {
-		b.settle(r.ID)
 	}
 	return withdrawn, nil
 }
@@ -210,4 +241,51 @@ func (b *Book) WithdrawPendingPermissions(account string, match func(PermissionR
 		b.settle(r.ID)
 	}
 	return withdrawn, nil
+}
+
+// KeepProgramReviewAuthorized records the operator's keep on a runtime
+// program review that the operator answered not_now, after the person gave
+// the same yes elsewhere. A pending review is answered through the ordinary
+// operator answer. Any other record, answer or option is left as it is and
+// reports false. Trusted service admission is rechecked inside the edit.
+func (b *Book) KeepProgramReviewAuthorized(id string, authorize func() error) (bool, error) {
+	if !b.application {
+		return false, errors.New("asks: application Book required")
+	}
+	if !ValidRequestKey(id) || authorize == nil {
+		return false, errors.New("asks: runtime review occurrence required")
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	unchanged := errors.New("asks: review keeps its answer")
+	err := b.changeApplication(func(f *book) error {
+		i := f.index(id)
+		if i < 0 {
+			return unchanged
+		}
+		r := f.Asks[i]
+		q, ok := Find(r.Key)
+		if r.Key != ProgramReviewKey || r.AskerProgram != "" || !ok || !q.RuntimeBound || r.Pending() ||
+			r.AnsweredBy != AnsweredByOperator || r.Option != "not_now" {
+			return unchanged
+		}
+		o, ok := q.Option("keep")
+		if !ok {
+			return unchanged
+		}
+		if err := authorize(); err != nil {
+			return err
+		}
+		r.Option, r.Yes, r.Kept, r.Answered, r.Answerer = o.Name, o.Yes, o.Kept, time.Now().UTC(), ""
+		f.recordAnswer(questionAnswerEntry(*r), b.clock().UnixMilli(), r.Content)
+		return nil
+	})
+	if errors.Is(err, unchanged) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	b.settle(id)
+	return true, nil
 }

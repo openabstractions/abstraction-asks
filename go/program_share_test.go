@@ -105,11 +105,11 @@ func TestProgramHashesMigrateFromVersion9(t *testing.T) {
 	if err != nil || !bytes.Contains(current, want) {
 		t.Fatalf("the admission must keep its program's fingerprint: %s %v", current, err)
 	}
-	if _, err := decodeApplication(bytes.Replace(current, []byte(`"`+ApplicationProfile+`"`), []byte(`"asks-application@9"`), 1)); err == nil {
+	if !decidesNothing(bytes.Replace(current, []byte(`"`+ApplicationProfile+`"`), []byte(`"asks-application@9"`), 1)) {
 		t.Fatal("version 9 must refuse a program fingerprint")
 	}
 	other := bytes.Replace(current, want, []byte(`"program_hash":"`+programHash(program+"x")+`"`), 1)
-	if _, err := decodeApplication(other); err == nil {
+	if !decidesNothing(other) {
 		t.Fatal("a retained record's admission must carry its own program's fingerprint")
 	}
 	v9 := withoutProgramHashes(bytes.Replace(current, []byte(`"`+ApplicationProfile+`"`), []byte(`"asks-application@9"`), 1))

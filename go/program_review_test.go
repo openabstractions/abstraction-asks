@@ -133,7 +133,7 @@ func TestProgramReviewPredecessorRetirementKeepsOtherAuthorityAndHistory(t *test
 			}
 			program := `C:\fixture\provider.exe`
 			slots := map[string]string{"program": program, "title": "Provider"}
-			key := SelfRegisteredKey
+			key := SelfRegisteredNoRequestsKey
 			if mode == "other-program" {
 				slots["program"] = `C:\fixture\other.exe`
 			}

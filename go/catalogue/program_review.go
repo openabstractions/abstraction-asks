@@ -24,6 +24,11 @@ const ProgramReviewUnsignedChanged = "unsigned:changed"
 // pin, so Image may be empty.
 const programReviewMovePending = "move:pending"
 
+// programReviewSignerName bounds a signer's name on the question: a
+// publisher subject's name with the parts that tell two signers apart
+// (five parts of identity.MaxPublisherPart and their separators).
+const programReviewSignerName = 5*256 + 16
+
 type ProgramReviewTarget struct {
 	Program   string `json:"program"`
 	Revision  string `json:"revision"`
@@ -37,6 +42,16 @@ type ProgramReviewTarget struct {
 
 type ProgramReviewFacts struct {
 	Targets []ProgramReviewTarget
+	// MadeBy names who signed the approved image of a single changed
+	// program, and NowSignedBy who signed the image there now, empty when
+	// it has no signature.
+	// Both are empty when the approved image was unsigned.
+	MadeBy      string
+	NowSignedBy string
+	// NewProduct is the product of the image there now when the same maker
+	// signed it and it runs other scripts where the approved one did not;
+	// NowSignedBy is then empty.
+	NewProduct string
 }
 
 // NamesApplications reports whether canonical review facts name every
@@ -80,6 +95,20 @@ func ProgramReviewSlots(f ProgramReviewFacts) (map[string]string, error) {
 		}
 		slots[fmt.Sprintf("target_%02d", i+1)] = raw
 	}
+	if f.MadeBy != "" || f.NowSignedBy != "" || f.NewProduct != "" {
+		if f.MadeBy == "" || len(f.Targets) != 1 || f.Targets[0].Cause != ProgramReviewUnsignedChanged ||
+			!setupFactText(f.MadeBy, programReviewSignerName) || f.NowSignedBy != "" && !setupFactText(f.NowSignedBy, programReviewSignerName) ||
+			f.NewProduct != "" && (f.NowSignedBy != "" || !setupFactText(f.NewProduct, programReviewSignerName)) {
+			return nil, ErrBadSlot
+		}
+		slots["made_by"] = f.MadeBy
+		if f.NowSignedBy != "" {
+			slots["now_signed_by"] = f.NowSignedBy
+		}
+		if f.NewProduct != "" {
+			slots["new_product"] = f.NewProduct
+		}
+	}
 	raw, _ := json.Marshal(f.Targets)
 	sum := sha256.Sum256(raw)
 	slots["occurrence"] = hex.EncodeToString(sum[:])
@@ -107,6 +136,7 @@ func ProgramReviewFactsFromSlots(slots map[string]string) (ProgramReviewFacts, e
 		}
 		f.Targets = append(f.Targets, target)
 	}
+	f.MadeBy, f.NowSignedBy, f.NewProduct = slots["made_by"], slots["now_signed_by"], slots["new_product"]
 	want, err := ProgramReviewSlots(f)
 	if err != nil || len(want) != len(slots) {
 		return f, ErrBadSlot
@@ -159,8 +189,19 @@ func ProgramReviewPresentation(slots map[string]string) (title, instruction, det
 	// one body sentence, and the file facts behind Show details.
 	if len(f.Targets) == 1 && f.Targets[0].Cause == ProgramReviewUnsignedChanged {
 		target := f.Targets[0]
+		who := "OpenAbstractions cannot check who made the new version"
+		switch {
+		case f.MadeBy != "" && f.NowSignedBy != "":
+			// The sentence states the difference itself, whatever the two
+			// names look like.
+			who = target.Title + " was made by " + f.MadeBy + ". The program there now is signed by someone else: " + f.NowSignedBy + "."
+		case f.MadeBy != "" && f.NewProduct != "":
+			who = target.Title + " was replaced by " + f.MadeBy + "'s " + f.NewProduct + ", a program that can run other scripts."
+		case f.MadeBy != "":
+			who = target.Title + " was made by " + f.MadeBy + ". The program there now has no signature."
+		}
 		return target.Title + " was changed. Let it keep its permissions?", "",
-			"Folder: " + programReviewFolder(target.Program) + "\nOpenAbstractions cannot check who made the new version", nil
+			"Folder: " + programReviewFolder(target.Program) + "\n" + who, nil
 	}
 	if len(f.Targets) == 1 && f.Targets[0].Cause == programReviewMovePending {
 		target := f.Targets[0]

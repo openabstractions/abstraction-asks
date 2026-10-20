@@ -6,9 +6,11 @@ import (
 	"errors"
 	wire "github.com/openabstractions/abstraction-asks/go/abstraction/asks/api"
 	presenter "github.com/openabstractions/abstraction-asks/go/abstraction/asks/presenter"
+	"github.com/openabstractions/abstraction-asks/go/catalogue"
 	"github.com/openabstractions/abstraction-asks/go/typedpermission"
 	identity "github.com/openabstractions/abstraction-identity"
 	"github.com/openabstractions/abstraction-identity/listen"
+	"log/slog"
 	"strings"
 	"time"
 	"unicode"
@@ -44,9 +46,18 @@ func (c *Operator) ListQuestionsContext(ctx context.Context, cursor string, limi
 	ids := map[string]bool{}
 	// Reserve envelope/cursor and pretty-encoding overhead in addition to compact records.
 	used := 2048
+	// A record that cannot be read is left out with one log line; the other
+	// records, the cursor and the page's completeness stay as the service
+	// sent them.
+	kept := make([]wire.RecordMetadata, 0, len(page.Records))
 	for _, record := range page.Records {
 		if !validOperatorRecord(record) || ids[record.ID] {
-			return wire.OperatorPage{}, errors.New("asks: malformed history record")
+			why := "invalid"
+			if ids[record.ID] {
+				why = "repeated id"
+			}
+			slog.Warn("asks: a question record cannot be read; it is left out of the list", "id", record.ID, "key", record.Key, "cause", why)
+			continue
 		}
 		data, e := json.Marshal(record)
 		if e != nil {
@@ -57,7 +68,9 @@ func (c *Operator) ListQuestionsContext(ctx context.Context, cursor string, limi
 			return wire.OperatorPage{}, errors.New("asks: oversized history page")
 		}
 		ids[record.ID] = true
+		kept = append(kept, record)
 	}
+	page.Records = kept
 	return page, nil
 }
 
@@ -192,8 +205,15 @@ func validateAskerProgram(details wire.QuestionDetails, program string) error {
 func operatorWord(s string) bool {
 	return len(s) > 0 && len(s) <= 128 && utf8.ValidString(s) && strings.IndexFunc(s, unicode.IsControl) < 0
 }
+
+// retainedFactsQuestion reports a question whose record carries no text: its
+// readers build the sentence from the facts the service retained with it.
+func retainedFactsQuestion(key string) bool {
+	return key == catalogue.ProgramReviewKey || key == catalogue.SetupModelsKey
+}
+
 func validOperatorRecord(r wire.RecordMetadata) bool {
-	if !operatorWord(r.ID) || r.Asker == "" || r.Key == "" || r.Text == "" || len(r.Options) == 0 {
+	if !operatorWord(r.ID) || r.Asker == "" || r.Key == "" || r.Text == "" && !retainedFactsQuestion(r.Key) || len(r.Options) == 0 {
 		return false
 	}
 	if _, err := time.Parse(time.RFC3339Nano, r.Asked); err != nil {
