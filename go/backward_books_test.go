@@ -47,7 +47,7 @@ type acceptedReaders struct {
 // permission records carrying the asker's image.
 func writeBackwardBooks(t *testing.T) (map[string][]byte, map[string]backwardBook) {
 	t.Helper()
-	program := func(name string) string { return `C:\oa-test\` + strings.ReplaceAll(name, ".", "-") + `\app.exe` }
+	program := corpusProgramPath
 	publisher := Publisher{Subject: "CN=Fixture Publisher", Trusted: true, Description: "Fixture app", OriginalName: "app.exe"}
 	books, shapes := map[string][]byte{}, map[string]backwardBook{}
 	save := func(b *Book, name string) {

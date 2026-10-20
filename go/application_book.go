@@ -20,6 +20,7 @@ import (
 	"os"
 	"os/user"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 	"unicode"
@@ -62,6 +63,23 @@ const ordinaryApplicationProfile = "asks-application@4"
 const structuredApplicationProfile = "asks-application@3"
 const answererApplicationProfile = "asks-application@2"
 const previousApplicationProfile = "asks-application@1"
+
+// applicationProfileVersion is the version number of an application
+// profile name, or zero for a name of another form. Every rule about what
+// a profile may carry compares this number, so a new profile inherits the
+// rules of the versions before it.
+func applicationProfileVersion(profile string) int {
+	rest, found := strings.CutPrefix(profile, "asks-application@")
+	if !found {
+		return 0
+	}
+	n, err := strconv.Atoi(rest)
+	if err != nil || n < 0 || strconv.Itoa(n) != rest {
+		return 0
+	}
+	return n
+}
+
 const MaxApplicationBytes = 4 << 20
 const MaxApplicationAdmissions = 4096
 
@@ -148,23 +166,25 @@ func decodeApplication(data []byte) (book, error) {
 	}
 	raws := wire.Asks
 	f.Asks, f.Admissions, f.Choices = nil, nil, nil
-	content := f.Profile == ApplicationProfile || f.Profile == contentApplicationProfile
+	version := applicationProfileVersion(f.Profile)
+	content := version >= applicationProfileVersion(contentApplicationProfile)
 	if (f.Imported != nil || f.RetiredAnswers != nil) && f.Profile != ApplicationProfile {
 		return f, errors.New("asks: only version 14 records its import")
 	}
-	nativeOwnership := content || f.Profile == nativeApplicationProfile
+	nativeOwnership := version >= applicationProfileVersion(nativeApplicationProfile)
 	if err := f.validateNativeOwners(nativeOwnership); err != nil {
 		return f, err
 	}
-	typedResponder := nativeOwnership || f.Profile == responderApplicationProfile
-	shareHashes := typedResponder || f.Profile == shareApplicationProfile
-	audited := shareHashes || f.Profile == auditApplicationProfile
-	delegated := audited || f.Profile == notificationApplicationProfile || f.Profile == delegatedApplicationProfile
-	askerProgram := delegated || f.Profile == askerProgramApplicationProfile
-	typed := askerProgram || f.Profile == typedApplicationProfile
-	ordinary := typed || f.Profile == ordinaryApplicationProfile
-	structured := ordinary || f.Profile == structuredApplicationProfile
-	if (!structured && f.Profile != answererApplicationProfile && f.Profile != previousApplicationProfile) || len(wire.Admissions) > MaxApplicationAdmissions || len(raws) > MaxApplicationAdmissions || len(wire.Choices) > MaxOrdinaryAdmissions || !ordinary && (len(wire.Choices) != 0 || f.ChoiceTimeMs != 0) {
+	typedResponder := version >= applicationProfileVersion(responderApplicationProfile)
+	shareHashes := version >= applicationProfileVersion(shareApplicationProfile)
+	audited := version >= applicationProfileVersion(auditApplicationProfile)
+	delegated := version >= applicationProfileVersion(delegatedApplicationProfile)
+	askerProgram := version >= applicationProfileVersion(askerProgramApplicationProfile)
+	typed := version >= applicationProfileVersion(typedApplicationProfile)
+	ordinary := version >= applicationProfileVersion(ordinaryApplicationProfile)
+	structured := version >= applicationProfileVersion(structuredApplicationProfile)
+	known := version >= applicationProfileVersion(previousApplicationProfile) && version <= applicationProfileVersion(ApplicationProfile)
+	if !known || len(wire.Admissions) > MaxApplicationAdmissions || len(raws) > MaxApplicationAdmissions || len(wire.Choices) > MaxOrdinaryAdmissions || !ordinary && (len(wire.Choices) != 0 || f.ChoiceTimeMs != 0) {
 		return f, errors.New("asks: unsupported application state")
 	}
 	if !delegated && (len(f.Delegated) != 0 || f.DelegatedSinceMs != 0) {

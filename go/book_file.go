@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"log"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -70,12 +71,17 @@ func BookFileMember(name string) bool {
 
 // importMark is the state of the previous Book file as this Book last
 // recorded it: its SHA-256 and size, or Absent; and Epoch, the epoch of the
-// rights decisions file this Book belongs to.
+// rights decisions file this Book belongs to. Read says the previous file
+// was read whole, was absent, or is done with; Unread says it was present
+// and could not be read. A mark with neither was written before these
+// fields existed.
 type importMark struct {
 	Absent bool   `json:"absent,omitempty"`
 	SHA256 string `json:"sha256,omitempty"`
 	Size   int64  `json:"size,omitempty"`
 	Epoch  string `json:"epoch,omitempty"`
+	Read   bool   `json:"read,omitempty"`
+	Unread bool   `json:"unread,omitempty"`
 }
 
 // sameFile reports whether two marks record the same previous file.
@@ -114,34 +120,17 @@ func createFromPrevious(path, previous string) error {
 
 // importPrevious reads the previous file with this version's reader into a
 // Book that records the file's state; a file it cannot use gives an empty
-// Book, and the file is left as it is.
+// Book whose mark says so, a warning names the file and cause, and the
+// file is left as it is for the next start to read again.
 func importPrevious(path, previous string) book {
-	b := &Book{path: previous, application: true}
-	data, err := cas.ReadLimit(previous, MaxApplicationFileBytes)
-	present := err == nil && data != nil
-	var f book
+	f, mark, err := readPrevious(previous)
 	switch {
-	case err != nil && !errors.Is(err, os.ErrNotExist):
-		log.Printf("asks: the previous Book %s could not be read (%v); it is left as it is and an empty Book starts", previous, err)
-		f, _ = decodeApplication(nil)
-		present = true
-	case !present:
-		f, _ = decodeApplication(nil)
-	default:
-		owner, ownerErr := currentAccount()
-		b.owner = owner
-		f, err = decodeApplication(data)
-		if err == nil {
-			err = errors.Join(ownerErr, b.validatePermissionAccounts(f))
-		}
-		if err != nil {
-			log.Printf("asks: the previous Book %s could not be read (%v); it is left as it is and an empty Book starts", previous, err)
-			f, _ = decodeApplication(nil)
-		} else {
-			log.Printf("asks: the Book %s starts from %s: %d records, %d set aside", path, previous, len(f.Asks), len(f.setAside))
-		}
+	case err != nil:
+		warnPreviousUnreadable(previous, err)
+	case !mark.Absent:
+		slog.Info("asks: the Book starts from the previous Book", "file", path, "previous", previous, "records", len(f.Asks), "set_aside", len(f.setAside))
 	}
-	f.Imported = markOf(data, present)
+	f.Imported = mark
 	return f
 }
 
@@ -177,8 +166,7 @@ func laterVersionBook(data []byte) bool {
 		return false
 	}
 	n, err := strconv.Atoi(string(m[1]))
-	current, _ := strconv.Atoi(strings.TrimPrefix(ApplicationProfile, "asks-application@"))
-	return err == nil && n > current
+	return err == nil && n > applicationProfileVersion(ApplicationProfile)
 }
 
 // setAsideUnreadable renames this version's own Book file, which does not
@@ -217,6 +205,7 @@ func (b *Book) setAsideUnreadable(cause error) (book, error) {
 	data, readErr := cas.ReadLimit(previous, MaxApplicationFileBytes)
 	f, _ := decodeApplication(nil)
 	f.Imported = markOf(data, readErr == nil && data != nil || readErr != nil && !errors.Is(readErr, os.ErrNotExist))
+	f.Imported.Read = true
 	if err := writeNewBook(b.path, f); err != nil {
 		return book{}, err
 	}

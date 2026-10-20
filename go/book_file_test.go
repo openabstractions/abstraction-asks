@@ -60,15 +60,11 @@ func follow(b *Book, epoch string, readErr error) error {
 // this account.
 func previewBook(t *testing.T, dir string) []byte {
 	t.Helper()
-	raw, err := os.ReadFile(filepath.Join("testdata", "published", "0.9.1-preview.4", "permissions.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
 	owner, err := currentAccount()
 	if err != nil {
 		t.Fatal(err)
 	}
-	raw = bytes.ReplaceAll(raw, []byte("FIXTURE-ACCOUNT"), []byte(owner))
+	raw := publishedBook(t, filepath.Join("testdata", "published", "0.9.1-preview.4", "permissions.json"), owner)
 	if err := os.WriteFile(filepath.Join(dir, PreviousBookFileName), raw, 0o600); err != nil {
 		t.Fatal(err)
 	}

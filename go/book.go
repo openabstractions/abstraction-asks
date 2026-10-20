@@ -111,6 +111,9 @@ type Book struct {
 	// changes records committed occurrence changes for operator
 	// observations (ASK-O18); nil until first used.
 	changes *changeLog
+	// retryMarks reports whether a registry mark names a question id as
+	// its question (SetRetryMarks); nil names none.
+	retryMarks func(id string) (bool, error)
 	// reserved is the owner scope the host asks in itself
 	// (ReserveOwnerScope); nil reserves none.
 	reserved atomic.Pointer[string]

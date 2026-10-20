@@ -3,7 +3,6 @@ package asks
 import (
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 	"time"
 )
@@ -19,11 +18,7 @@ func TestPublishedBooksAnswerEveryWaitingRecord(t *testing.T) {
 	open := func(t *testing.T, path string) (*Book, *time.Time) {
 		t.Helper()
 		b, clock := ordinaryBook(t)
-		raw, err := os.ReadFile(path)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(b.path, []byte(strings.ReplaceAll(string(raw), "FIXTURE-ACCOUNT", b.owner)), 0o600); err != nil {
+		if err := os.WriteFile(b.path, publishedBook(t, path, b.owner), 0o600); err != nil {
 			t.Fatal(err)
 		}
 		loaded, err := LoadApplicationBook(b.path)

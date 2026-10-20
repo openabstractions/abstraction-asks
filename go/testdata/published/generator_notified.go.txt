@@ -1,0 +1,52 @@
+package asks
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/openabstractions/abstraction-identity/listen"
+)
+
+// TestGenerateNotifiedBook writes one Book of this version holding an agent
+// enrollment answered Keep, a first-use permission answered Allow, and one
+// posted notification with its notifier row, to OA_BOOK_OUT/notified.json
+// with the owner account replaced by FIXTURE-ACCOUNT.
+func TestGenerateNotifiedBook(t *testing.T) {
+	out := os.Getenv("OA_BOOK_OUT")
+	if out == "" {
+		t.Skip("OA_BOOK_OUT names the output folder")
+	}
+	program := func(name string) string { return `C:\oa-test\` + name + `\app.exe` }
+	b, clock := ordinaryBook(t)
+	r, outcome, err := b.AskApplication("runtime", "runtime", "gen-enrollment", "application.agent_enrollment", map[string]string{"program": program("agent"), "title": "Fixture agent"}, listen.Seen{})
+	if err != nil || r.ID == "" {
+		t.Fatal(outcome, err)
+	}
+	if _, o, err := b.AnswerApplication(r.ID, "keep"); err != nil {
+		t.Fatal(o, err)
+	}
+	p, err := NewPermissionRequest(PermissionTarget{Account: b.owner, Program: program("permission"), Action: "abstraction.model/lookup", Resource: "model:fixture"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, outcome, err = b.AskPermissionFrom("runtime", "runtime", "gen-permission", p, listen.Seen{}, Publisher{})
+	if err != nil || r.ID == "" {
+		t.Fatal(outcome, err)
+	}
+	if _, o, err := b.AnswerApplication(r.ID, "allow"); err != nil {
+		t.Fatal(o, err)
+	}
+	if _, _, err := b.PostNotificationFrom("notify-scope", program("notifier"), notificationRequest(*clock, "gen"), listen.Seen{}, Publisher{}, nil); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := os.ReadFile(b.path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := strings.ReplaceAll(string(raw), b.owner, "FIXTURE-ACCOUNT")
+	if err := os.WriteFile(filepath.Join(out, "notified.json"), []byte(text), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}

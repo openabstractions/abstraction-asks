@@ -18,11 +18,7 @@ import (
 // and the write that follows carries its bytes back unchanged.
 func TestOneBadRecordIsSetAside(t *testing.T) {
 	b, _ := ordinaryBook(t)
-	raw, err := os.ReadFile(filepath.Join("testdata", "published", "0.9.1-preview.4", "permissions.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	raw = []byte(strings.ReplaceAll(string(raw), "FIXTURE-ACCOUNT", b.owner))
+	raw := publishedBook(t, filepath.Join("testdata", "published", "0.9.1-preview.4", "permissions.json"), b.owner)
 	var f map[string]json.RawMessage
 	if err := json.Unmarshal(raw, &f); err != nil {
 		t.Fatal(err)
@@ -81,14 +77,10 @@ func decidesNothing(data []byte) bool {
 // between users, and the read renames nothing.
 func TestAnotherAccountsBookStaysWhereItIs(t *testing.T) {
 	b, _ := ordinaryBook(t)
-	raw, err := os.ReadFile(filepath.Join("testdata", "published", "0.9.1-preview.4", "permissions.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !bytes.Contains(raw, []byte("FIXTURE-ACCOUNT")) {
+	raw := publishedBook(t, filepath.Join("testdata", "published", "0.9.1-preview.4", "permissions.json"), b.owner+"-another")
+	if !bytes.Contains(raw, []byte(b.owner+"-another")) {
 		t.Fatal("the corpus Book names no account")
 	}
-	raw = bytes.ReplaceAll(raw, []byte("FIXTURE-ACCOUNT"), []byte(b.owner+"-another"))
 	if err := os.WriteFile(b.path, raw, 0o600); err != nil {
 		t.Fatal(err)
 	}

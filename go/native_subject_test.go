@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -345,8 +346,12 @@ func TestNativeApplicationChoiceCollisionKeepsAuthorizationFirst(t *testing.T) {
 	}
 }
 
+// Every profile from version 8 to this version's carries notifications and
+// notifiers; the loop runs over version numbers, so a new profile is covered.
 func TestNativeApplicationRetainedNotificationProfiles(t *testing.T) {
-	for _, profile := range []string{notificationApplicationProfile, auditApplicationProfile, shareApplicationProfile, responderApplicationProfile} {
+	current, _ := strconv.Atoi(strings.TrimPrefix(ApplicationProfile, "asks-application@"))
+	for version := 8; version <= current; version++ {
+		profile := fmt.Sprintf("asks-application@%d", version)
 		t.Run(profile, func(t *testing.T) {
 			b, clock := ordinaryBook(t)
 			program := filepath.Join(t.TempDir(), "legacy.exe")

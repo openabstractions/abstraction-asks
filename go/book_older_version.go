@@ -51,7 +51,7 @@ func (b *Book) retireHeld(receipted func(id string) (bool, error)) error {
 		return nil
 	}
 	if f.Imported != nil {
-		mark.Epoch = f.Imported.Epoch
+		mark.Epoch, mark.Read, mark.Unread = f.Imported.Epoch, f.Imported.Read, f.Imported.Unread
 	}
 	// A Book that recorded no state of the previous file has nothing to
 	// compare: it records the file as it stands and retires nothing.
@@ -166,6 +166,12 @@ func (b *Book) openHeld(epoch func() (string, error), receipted func(id string) 
 			return nil, err
 		}
 	}
+	if err := openingStep("reimport"); err != nil {
+		return nil, err
+	}
+	if err := b.retryImportHeld(receipted); err != nil {
+		return nil, err
+	}
 	if err := openingStep("retire"); err != nil {
 		return nil, err
 	}
@@ -237,9 +243,13 @@ func (b *Book) followEpochHeld(epoch string) error {
 	}
 	fresh, _ := decodeApplication(nil)
 	imported := "nothing"
+	// The Book of the new rights state is done with the previous file
+	// unless this step imports it and the read fails.
+	now.Read = true
 	if !now.Absent && !now.sameFile(f.Imported) {
 		fresh = importPrevious(b.path, previous)
 		imported = previous
+		now.Read, now.Unread = fresh.Imported.Read, fresh.Imported.Unread
 	}
 	if err := openingStep("set aside"); err != nil {
 		return err

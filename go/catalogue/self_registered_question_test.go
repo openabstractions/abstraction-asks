@@ -1,6 +1,7 @@
 package catalogue
 
 import (
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -8,7 +9,8 @@ import (
 // The self-registration question lists the manifest's requests one per
 // line, the app's purposes as its own words, and offers Allow and Not now.
 func TestSelfRegisteredQuestionListsTheManifestsRequests(t *testing.T) {
-	slots := map[string]string{"program": `C:\Apps\Editor\editor.exe`, "title": "Editor",
+	folder := filepath.Join(t.TempDir(), "Editor")
+	slots := map[string]string{"program": filepath.Join(folder, "editor.exe"), "title": "Editor",
 		"requests": "use AI models; list available AI models", "purposes": "use AI models: to write captions"}
 	a, text, err := ApplicationQuestion("editor.exe", SelfRegisteredKey, slots)
 	if err != nil || a.Key != SelfRegisteredKey {
@@ -25,7 +27,7 @@ func TestSelfRegisteredQuestionListsTheManifestsRequests(t *testing.T) {
 	if v.Body != want {
 		t.Fatalf("body:\n%s\nwant:\n%s", v.Body, want)
 	}
-	if !strings.Contains(v.Details, "Editor will be able to:\nuse AI models: \u201cto write captions\u201d") || !strings.Contains(v.Details, `C:\Apps\Editor`) {
+	if !strings.Contains(v.Details, "Editor will be able to:\nuse AI models: \u201cto write captions\u201d") || !strings.Contains(v.Details, "Folder: "+folder) {
 		t.Fatalf("details: %q", v.Details)
 	}
 	choices, _ := QuestionPopupChoices(SelfRegisteredKey)

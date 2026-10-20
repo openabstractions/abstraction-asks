@@ -277,7 +277,10 @@ version MUST be `asks-application@12`. Canonical application versions 1 to 11
 MUST remain readable under the retained field/decoding rules in
 [HISTORY.md](HISTORY.md#application-profile-field-history); they migrate on
 their next edit. No migration from deprecated native state occurs, and an
-older reader MUST refuse a later profile before mutation.
+older reader MUST refuse a later profile before mutation. What a profile
+may carry is decided by its version number: every rule that admits a
+partition from some version on admits it in every later profile. Every
+profile from version 8 on MAY carry notifications and notifiers.
 
 **[ASK-P6] Each Book form has its own file.** From `asks-application@14`
 the runtime keeps its Book in `asks/application-14.json` and never writes or
@@ -296,7 +299,20 @@ a file of a later profile is refused unchanged. When the previous file
 changed since the Book recorded it, answers that give something and whose
 receipt is gone from the rights state are withdrawn. When the epoch of the
 rights decisions file changed, the Book is kept aside whole and starts from
-the previous file only if that file changed since.
+the previous file only if that file changed since. The Book records whether
+the previous file was read. A read that fails is never final: it is logged
+as a warning naming the file and cause, and the next start reads the file
+again. A Book that says the read failed, or that carries no such statement
+and holds no record, choice, notification or answer of the previous file,
+takes from that file, by id, the answered records, admissions, choices,
+notifications, notifiers, retained answers and unreadable records it lacks;
+what the Book holds wins and an answer it ended stays ended. An answer
+that gives something (an allow, a keep, a paired allow) is taken only while
+its receipt stands in the rights state or a current registry mark names it
+as its question, and a read of either that fails takes nothing and leaves
+the step for the next start. After a read that succeeds the Book says so and the
+step never runs again. The step is one atomic write and the previous file is
+not changed.
 
 The current format retains bounded native ownership provenance on new
 application, choice and notification admissions. Rows from previous versions
@@ -1271,7 +1287,7 @@ The sentence lists only captured registered member titles, including its restart
 instruction. A member-name discovery read recovers the retained occurrence before
 an updated file can regain enrollment; it admits no question or consent.
 
-**[ASK-R12] A kept agent connection is maintained under its original Keep.** A batch that only updates connection programs the person already kept through `application.agent_enrollment` MUST NOT admit an `application.agent_update` occurrence when every member satisfies all of these, as Applications captures them: the same account, binding, enrollment revision and old file identity; staged bytes held from the authenticated installed OA source with the same publisher and release channel; no downgrade; and declared rights, needs and capabilities that are a subset of the kept registration's. That batch commits under the retained Keep provenance. Any other batch — a widening, a new or different program, a foreign profile, a downgrade, or a revoked, disabled or replaced enrollment — MUST use the person's Update under ASK-R11. Maintenance synthesizes no Asks answer and copies no resource or responder grant. The first connection of an agent is one `SetAgentEnrollment` Keep for one agent, given by the person's press of Connect or by an install of that agent's connection program. An install connects the agent for one account, with no question, when the held image lies in the machine integrations root, which with every folder above it only machine owners can change, and the install record the installer wrote there names the account, or when the image carries a valid signature of the runtime's own publisher and lies in that account's integrations root; in both cases its embedded manifest names its folder. Any other first connection asks the person once. A connection made by an install grants the manifest's own requests and no responder grant, message permit or full tools. A Disconnect the person made stays through repairs and upgrades and ends at the app's removal. Applications posts one completion notification from the Commit evidence and offers Undo to the prior version while its bytes are retained (CONV-U1). An unsigned helper's staged bytes are held from the installed OA source when they equal the installation's own `tools` copy, hashed and read through one held handle, in a folder that only SYSTEM, Administrators and TrustedInstaller can change. Its declaration is read from those bytes and compared with the kept image's declaration, read from the kept image's own bytes when the Keep recorded none. An image without the release resource declares nothing. No version order applies to unsigned bytes. A Keep recorded before release facts, or a person's answered Update, is the retained provenance (architect ruling 2026-11-11). The enrollment identity belongs to the app place and ends at removal.
+**[ASK-R12] A kept agent connection is maintained under its original Keep.** A batch that only updates connection programs the person already kept through `application.agent_enrollment` MUST NOT admit an `application.agent_update` occurrence when every member satisfies all of these, as Applications captures them: the same account, binding, enrollment revision and old file identity; staged bytes held from the authenticated installed OA source with the same publisher and release channel; no downgrade; and declared rights, needs and capabilities that are a subset of the kept registration's. That batch commits under the retained Keep provenance. Any other batch — a widening, a new or different program, a foreign profile, a downgrade, or a revoked, disabled or replaced enrollment — MUST use the person's Update under ASK-R11. Maintenance synthesizes no Asks answer and copies no resource or responder grant. The first connection of an agent is one `SetAgentEnrollment` Keep for one agent, given by the person's press of Connect or by an install of that agent's connection program. An install connects the agent for one account, with no question, when the held image lies in the machine integrations root, which with every folder above it only machine owners can change, and the install record the installer wrote there names the account, or when the image carries a valid signature of the runtime's own publisher and lies in that account's integrations root; in both cases its embedded manifest names its folder. Any other first connection asks the person once. A connection made by an install grants the manifest's own requests and no responder grant, message permit or full tools. A Disconnect the person made stays through repairs and upgrades and ends at the app's removal. Applications posts one completion notification from the Commit evidence and offers Undo to the prior version while its bytes are retained (CONV-U1). An unsigned helper's staged bytes are held from the installed OA source when they equal the installation's own `tools` copy, hashed and read through one held handle, in a folder that only SYSTEM, Administrators and TrustedInstaller can change. Its declaration is read from those bytes and compared with the kept image's declaration, read from the kept image's own bytes when the Keep recorded none. An image without the release resource declares nothing. No version order applies to unsigned bytes. A Keep recorded before release facts, or a person's answered Update, is the retained provenance (architect ruling 2026-11-11). The enrollment identity belongs to the app place. The person's Turn off holds it, and removal ends it.
 
 **[ASK-R13] One question per app for its kept connection program.** When a
 first-use action decides `not_granted` for a kept connection program of a

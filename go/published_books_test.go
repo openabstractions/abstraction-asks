@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 )
 
@@ -18,11 +17,7 @@ func TestCorpusBooksLoadWhole(t *testing.T) {
 	for _, path := range books {
 		t.Run(filepath.Base(filepath.Dir(path))+"/"+filepath.Base(path), func(t *testing.T) {
 			b, _ := ordinaryBook(t)
-			raw, err := os.ReadFile(path)
-			if err != nil {
-				t.Fatal(err)
-			}
-			raw = []byte(strings.ReplaceAll(string(raw), "FIXTURE-ACCOUNT", b.owner))
+			raw := publishedBook(t, path, b.owner)
 			var written struct {
 				Asks []struct {
 					ID string `json:"id"`

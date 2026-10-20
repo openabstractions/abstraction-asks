@@ -108,7 +108,7 @@ func notificationPartitionBytes(f book) (int, error) {
 }
 
 func validateNotificationPartition(f book) error {
-	if !slices.Contains([]string{ApplicationProfile, nativeApplicationProfile, responderApplicationProfile, shareApplicationProfile, auditApplicationProfile, notificationApplicationProfile}, f.Profile) && (len(f.Notifications) != 0 || len(f.Notifiers) != 0) {
+	if applicationProfileVersion(f.Profile) < applicationProfileVersion(notificationApplicationProfile) && (len(f.Notifications) != 0 || len(f.Notifiers) != 0) {
 		return errors.New("asks: notifications need application profile version 8 or later")
 	}
 	if n, e := notificationPartitionBytes(f); e != nil || n > MaxNotificationBytes || len(f.Notifications) > MaxNotificationAdmissions || len(f.Notifiers) > MaxNotifiers {

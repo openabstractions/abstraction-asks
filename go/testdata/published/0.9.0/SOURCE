@@ -1,2 +1,3 @@
 commit 5cb45882b3dd24917dec7e60b583151a2a261d13
 made by TestGenerateBooks (generator.go.txt) in that commit's abstraction-asks/go
+notified.json made by TestGenerateNotifiedBook (generator_notified.go.txt) in that commit's abstraction-asks/go
