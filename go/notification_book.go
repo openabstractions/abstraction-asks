@@ -119,34 +119,79 @@ func validateNotificationPartition(f book) error {
 	}
 	refs, ids := map[string]bool{}, map[string]bool{}
 	for _, a := range f.Notifications {
-		key := a.Scope + "\x00" + choiceFingerprint(a.Reference)
-		if !ValidRequestKey(a.Scope) || !ValidChoiceReference(a.Reference) || !validChoiceHash(a.Fingerprint) || !ValidRequestKey(a.ID) || refs[key] || ids[a.ID] {
-			return errors.New("asks: invalid notification admission")
+		if e := notificationAdmissionProblem(f, a, refs, ids); e != nil {
+			return e
 		}
-		if a.Record == nil {
-			if !validChoiceHash(a.ResultHash) || a.Via != nil {
-				return errors.New("asks: invalid notification acknowledgement")
-			}
-		} else if a.ResultHash != "" || a.Record.Presentation != "" || !ValidNotificationRecord(*a.Record) || a.Record.AdmittedMs > f.ChoiceTimeMs || a.Record.Result != nil && a.Record.Result.DecidedMs > f.ChoiceTimeMs || a.Record.ID != a.ID || a.Record.Request.RequestRef != a.Reference || choiceFingerprint(a.Record.Request) != a.Fingerprint {
-			return errors.New("asks: invalid notification record")
-		}
-		refs[key], ids[a.ID] = true, true
 	}
 	programs := map[string]bool{}
 	for _, n := range f.Notifiers {
-		if !validAsker(n.Program) || programs[n.Program] || n.LastMs <= 0 || n.LastMs > f.ChoiceTimeMs || len(n.Recent) > MaxNotificationsPerHour || len(n.Days) == 0 || len(n.Days) > notificationAuditDays {
-			return errors.New("asks: invalid notifier")
+		if e := notifierProblem(f, n, programs); e != nil {
+			return e
 		}
-		if !slices.IsSorted(n.Recent) || len(n.Recent) > 0 && (n.Recent[0] <= 0 || n.Recent[len(n.Recent)-1] > n.LastMs) {
-			return errors.New("asks: invalid notifier times")
-		}
-		for i, d := range n.Days {
-			if d.DayMs < 0 || d.DayMs%dayMilliseconds != 0 || d.Posts <= 0 || i > 0 && d.DayMs <= n.Days[i-1].DayMs {
-				return errors.New("asks: invalid notifier days")
-			}
-		}
-		programs[n.Program] = true
 	}
+	return nil
+}
+
+// dropUnreadableNotifications removes each notification admission and
+// notifier row that does not validate and names it in f.dropped, so the
+// rest of the book loads; the load logs each one and saves the cleaned book. Notifications and notifier rows are
+// display and budget data; questions, answers and choices stay strict.
+func dropUnreadableNotifications(f *book) {
+	refs, ids := map[string]bool{}, map[string]bool{}
+	kept := f.Notifications[:0]
+	for _, a := range f.Notifications {
+		if e := notificationAdmissionProblem(*f, a, refs, ids); e != nil {
+			f.dropped = append(f.dropped, "notification "+a.ID+": "+e.Error())
+			continue
+		}
+		kept = append(kept, a)
+	}
+	f.Notifications = kept
+	programs := map[string]bool{}
+	rows := f.Notifiers[:0]
+	for _, n := range f.Notifiers {
+		if e := notifierProblem(*f, n, programs); e != nil {
+			f.dropped = append(f.dropped, "notifier "+n.Program+": "+e.Error())
+			continue
+		}
+		rows = append(rows, n)
+	}
+	f.Notifiers = rows
+}
+
+// notificationAdmissionProblem checks one admission against the ones before
+// it and records it in refs and ids when it validates.
+func notificationAdmissionProblem(f book, a notificationAdmission, refs, ids map[string]bool) error {
+	key := a.Scope + "\x00" + choiceFingerprint(a.Reference)
+	if !ValidRequestKey(a.Scope) || !ValidChoiceReference(a.Reference) || !validChoiceHash(a.Fingerprint) || !ValidRequestKey(a.ID) || refs[key] || ids[a.ID] {
+		return errors.New("asks: invalid notification admission")
+	}
+	if a.Record == nil {
+		if !validChoiceHash(a.ResultHash) || a.Via != nil {
+			return errors.New("asks: invalid notification acknowledgement")
+		}
+	} else if a.ResultHash != "" || a.Record.Presentation != "" || !ValidNotificationRecord(*a.Record) || a.Record.AdmittedMs > f.ChoiceTimeMs || a.Record.Result != nil && a.Record.Result.DecidedMs > f.ChoiceTimeMs || a.Record.ID != a.ID || a.Record.Request.RequestRef != a.Reference || choiceFingerprint(a.Record.Request) != a.Fingerprint {
+		return errors.New("asks: invalid notification record")
+	}
+	refs[key], ids[a.ID] = true, true
+	return nil
+}
+
+// notifierProblem checks one notifier row against the ones before it and
+// records its program when it validates.
+func notifierProblem(f book, n notifier, programs map[string]bool) error {
+	if !validAsker(n.Program) || programs[n.Program] || n.LastMs <= 0 || n.LastMs > f.ChoiceTimeMs || len(n.Recent) > MaxNotificationsPerHour || len(n.Days) == 0 || len(n.Days) > notificationAuditDays {
+		return errors.New("asks: invalid notifier")
+	}
+	if !slices.IsSorted(n.Recent) || len(n.Recent) > 0 && (n.Recent[0] <= 0 || n.Recent[len(n.Recent)-1] > n.LastMs) {
+		return errors.New("asks: invalid notifier times")
+	}
+	for i, d := range n.Days {
+		if d.DayMs < 0 || d.DayMs%dayMilliseconds != 0 || d.Posts <= 0 || i > 0 && d.DayMs <= n.Days[i-1].DayMs {
+			return errors.New("asks: invalid notifier days")
+		}
+	}
+	programs[n.Program] = true
 	return nil
 }
 

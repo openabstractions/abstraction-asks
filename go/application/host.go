@@ -15,7 +15,6 @@ import (
 	"os/user"
 
 	"sync"
-	"time"
 )
 
 const MaxFrameBytes = 1 << 20
@@ -181,7 +180,7 @@ func (h *Host) Serve(ctx context.Context) error {
 			defer h.workers.Done()
 			defer release()
 			defer conn.Close()
-			callCtx, cancel := context.WithTimeout(h.ctx, 35*time.Second)
+			callCtx, cancel := context.WithCancel(h.ctx)
 			defer cancel()
 			call, e := listen.ReceiveFramed(callCtx, conn, listen.Program, MaxFrameBytes)
 			if call != nil {

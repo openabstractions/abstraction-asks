@@ -15,6 +15,7 @@ import (
 	identity "github.com/openabstractions/abstraction-identity"
 	"github.com/openabstractions/abstraction-identity/listen"
 	watch "github.com/openabstractions/abstraction-watch/go"
+	"log/slog"
 	"maps"
 	"os"
 	"os/user"
@@ -84,7 +85,17 @@ func LoadApplicationBook(path string) (*Book, error) {
 		return nil, errors.New("asks: application account unavailable")
 	}
 	b := &Book{path: path, application: true, owner: owner.Uid, decided: map[string]chan struct{}{}, gate: watch.NewGate(watch.DefaultWaiters)}
-	_, e = b.readApplication()
+	f, e := b.readApplication()
+	if e == nil && len(f.dropped) > 0 {
+		// The cleaned book is saved at once, so each dropped row is logged
+		// once.
+		for _, note := range f.dropped {
+			slog.Warn("asks: unreadable row dropped", "row", note)
+		}
+		if err := b.changeApplication(func(*book) error { return nil }); err != nil {
+			slog.Warn("asks: the book without its unreadable rows could not be saved", "error", err)
+		}
+	}
 	return b, e
 }
 func (b *Book) ApplicationProfile() bool { return b != nil && b.application }
@@ -213,6 +224,7 @@ func decodeApplication(data []byte) (book, error) {
 	if !content && slices.ContainsFunc(f.Answers, func(answer retainedAnswer) bool { return answer.Content != nil }) {
 		return f, errors.New("asks: legacy profile carries catalogue content")
 	}
+	dropUnreadableNotifications(&f)
 	if e := validateNotificationPartition(f); e != nil {
 		return f, e
 	}

@@ -180,3 +180,5 @@ func TestApplicationCorruptStorageRefusesWithoutWrite(t *testing.T) {
 		}
 	}
 }
+
+var reach = Ask{Asker: "dl", Key: "download.reach", Slots: map[string]string{"host": "example.com"}}

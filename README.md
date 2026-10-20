@@ -335,9 +335,9 @@ rule and a credential-bearing operation.
 - **Other languages.** Generated protocol and client packages in this
   repository, resolved through the facade.
 
-The source also holds the legacy standalone `asksd` service and `asks`
-command, with their own question book and `admin.secret` protocol. Do not
-start them beside the runtime on its default endpoint.
+The standalone `asksd` service, the `asks` command and `openabstractions
+serve asks` are removed (docs/REMOVED.md entry 26); `openabstractions
+questions` answers through the runtime.
 
 ## Where it sits
 

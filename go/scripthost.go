@@ -45,6 +45,10 @@ func ScriptHostSentence(program string, publisher Publisher) string {
 	return host + " runs scripts; its publisher covers " + host + " and the script it runs is unverified."
 }
 
+// ScriptHostName is the name a question gives a script host it names by
+// its file: Bash for bash.exe, Python for python3.12.
+func ScriptHostName(program string) string { return scriptHostName(program, Publisher{}) }
+
 // ScriptHostFileName reports whether a program's file name, or its path with
 // either separator, names a shared interpreter on identity's reviewed list
 // on any platform (identity.SharedInterpreterFileName).

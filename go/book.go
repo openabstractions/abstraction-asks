@@ -38,6 +38,9 @@ type legacyDelegatedAnswer struct {
 }
 
 type book struct {
+	// dropped names each unreadable notification or notifier row the read
+	// left out, with its cause; it is never written.
+	dropped      []string
 	Asks         []*Record              `json:"asks"`
 	Profile      string                 `json:"profile,omitempty"`
 	Admissions   []applicationAdmission `json:"admissions,omitempty"`

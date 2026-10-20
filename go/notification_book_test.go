@@ -340,8 +340,8 @@ func TestNotificationProfileVersion(t *testing.T) {
 	if bytes.Equal(tampered, data) {
 		t.Fatal("fixture did not change the title")
 	}
-	if _, err := decodeApplication(tampered); err == nil {
-		t.Fatal("a record whose content does not match its fingerprint is refused")
+	if f, err := decodeApplication(tampered); err != nil || len(f.Notifications) != 0 {
+		t.Fatalf("a record whose content does not match its fingerprint is dropped and the book loads: %v", err)
 	}
 }
 
