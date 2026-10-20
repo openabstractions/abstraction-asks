@@ -24,7 +24,10 @@ func start(t *testing.T, dir string) (*Service, *Client, *Client) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { s.Close() })
-	admin, _ := os.ReadFile(filepath.Join(dir, "admin.secret"))
+	if _, err := os.Stat(filepath.Join(dir, "admin.secret")); !os.IsNotExist(err) {
+		t.Fatalf("the service wrote its admin secret to disk: %v", err)
+	}
+	admin := s.AdminSecret()
 	return s, &Client{Endpoint: endpoint}, &Client{Endpoint: endpoint, Admin: string(admin)}
 }
 

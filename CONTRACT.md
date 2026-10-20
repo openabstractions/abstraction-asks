@@ -397,7 +397,7 @@ since a refusal means its permit no longer holds, revoked or expired. An
 Operator failures keep the answer for explicit Retry or Dismiss unless the
 first-use release rule above applies. Historical unmarked operator Allows
 retain Retry/Dismiss behavior. The operator's own durable receipt establishes
-completion. An explicit Retry is a new decision: it replaces the targets'
+completion. An explicit Retry is a new answer: it replaces the targets'
 rules as they stand at that moment. A `refuse` means "not this time"
 and is asked again once 10 minutes have passed since it was answered, so a
 person is asked at most that often per program and question. A `never`
@@ -862,20 +862,10 @@ OS-like consent presentation with Allow and Not now; closing means Not now.
 No responder lists or answers it, and it is runtime-bound (ASK-S1): a restart
 withdraws it while pending. The runtime acts only on an operator Allow
 recorded on that exact occurrence before the request expires.
-The runtime-only question `messages.full_tools` is the S5 promotion
-(abstraction-facade Messages RequestFullTools,
-decisions/RULING-2026-11-28-s5-promotion.md): "Let {sender}'s messages (chat
-'{senderchat}') use all of {receiver}'s tools in this conversation (chat
-'{receiverchat}')?" with Allow for this conversation (`allow`) and Not now
-(`not_now`), OS-like consent, runtime-bound. `PersonOnly` holds for it, so no
-responder lists, answers or is woken for it. One question is open per chat
-pair; a caller gets only its own question's id. Questions appear one popup at
-a time, at most four open per receiving program and 16 per account; at a
-limit the call answers pending without a question id. Not now, including
-closing the popup, pauses that chat pair for ten minutes; an unanswered
-question starts no pause and the next need asks again. The runtime acts only
-on an operator Allow on that exact occurrence, and the answer writes no
-Rights rule.
+The key `messages.full_tools` is deprecated and kept. Retained records read as before,
+and no runtime admits it. A question's requester is the program bound to the
+call that raised it. The runtime asks as itself only for its own acts: setup,
+pairing, models on a paired computer and the presenter's sign-in duties.
 The runtime-only question `engine.install` comes before the runtime declares
 a Catalog engine package whose publisher is not OpenAbstractions (ruling
 46.4, batch-2 ruling 4.1 of 2026-12-05): "Install the {engine} engine from
@@ -1239,7 +1229,7 @@ The sentence lists only captured registered member titles, including its restart
 instruction. A member-name discovery read recovers the retained occurrence before
 an updated file can regain enrollment; it admits no question or consent.
 
-**[ASK-R12] A kept agent connection is maintained under its original Keep.** A batch that only updates connection programs the person already kept through `application.agent_enrollment` MUST NOT admit an `application.agent_update` occurrence when every member satisfies all of these, as Applications captures them: the same account, binding, enrollment revision and old file identity; staged bytes held from the authenticated installed OA source with the same publisher and release channel; no downgrade; and declared rights, needs and capabilities that are a subset of the kept registration's. That batch commits under the retained Keep provenance. Any other batch — a widening, a new or different program, a foreign profile, a downgrade, or a revoked, disabled or replaced enrollment — MUST use the person's Update under ASK-R11. Maintenance synthesizes no Asks answer and copies no resource or responder grant. The first connection of an agent remains one `SetAgentEnrollment` Keep for one agent. Applications posts one completion notification from the Commit evidence and offers Undo to the prior version while its bytes are retained (CONV-U1). An unsigned helper's staged bytes are held from the installed OA source when they equal the installation's own `tools` copy, hashed and read through one held handle, in a folder that only SYSTEM, Administrators and TrustedInstaller can change. Its declaration is read from those bytes and compared with the kept image's declaration, read from the kept image's own bytes when the Keep recorded none. An image without the release resource declares nothing. No version order applies to unsigned bytes. A Keep recorded before release facts, or a person's answered Update, is the retained provenance (architect ruling 2026-11-11). The enrollment identity belongs to the app place and ends at removal.
+**[ASK-R12] A kept agent connection is maintained under its original Keep.** A batch that only updates connection programs the person already kept through `application.agent_enrollment` MUST NOT admit an `application.agent_update` occurrence when every member satisfies all of these, as Applications captures them: the same account, binding, enrollment revision and old file identity; staged bytes held from the authenticated installed OA source with the same publisher and release channel; no downgrade; and declared rights, needs and capabilities that are a subset of the kept registration's. That batch commits under the retained Keep provenance. Any other batch — a widening, a new or different program, a foreign profile, a downgrade, or a revoked, disabled or replaced enrollment — MUST use the person's Update under ASK-R11. Maintenance synthesizes no Asks answer and copies no resource or responder grant. The first connection of an agent is one `SetAgentEnrollment` Keep for one agent, given by the person's press of Connect or by an install of that agent's connection program. An install connects the agent for one account, with no question, when the held image lies in the machine integrations root, which with every folder above it only machine owners can change, and the install record the installer wrote there names the account, or when the image carries a valid signature of the runtime's own publisher and lies in that account's integrations root; in both cases its embedded manifest names its folder. Any other first connection asks the person once. A connection made by an install grants the manifest's own requests and no responder grant, message permit or full tools. A Disconnect the person made stays through repairs and upgrades and ends at the app's removal. Applications posts one completion notification from the Commit evidence and offers Undo to the prior version while its bytes are retained (CONV-U1). An unsigned helper's staged bytes are held from the installed OA source when they equal the installation's own `tools` copy, hashed and read through one held handle, in a folder that only SYSTEM, Administrators and TrustedInstaller can change. Its declaration is read from those bytes and compared with the kept image's declaration, read from the kept image's own bytes when the Keep recorded none. An image without the release resource declares nothing. No version order applies to unsigned bytes. A Keep recorded before release facts, or a person's answered Update, is the retained provenance (architect ruling 2026-11-11). The enrollment identity belongs to the app place and ends at removal.
 
 **[ASK-R13] One question per app for its kept connection program.** When a
 first-use action decides `not_granted` for a kept connection program of a

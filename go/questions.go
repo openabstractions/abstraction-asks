@@ -3,6 +3,7 @@ package asks
 import (
 	"errors"
 	"github.com/openabstractions/abstraction-asks/go/catalogue"
+	"slices"
 )
 
 type Option = catalogue.Option
@@ -157,6 +158,46 @@ func (b *Book) WithdrawRuntimeBound() ([]Record, error) {
 			return unchanged
 		}
 		f.Asks = kept
+		return nil
+	})
+	if errors.Is(err, unchanged) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	for _, r := range withdrawn {
+		b.settle(r.ID)
+	}
+	return withdrawn, nil
+}
+
+// WithdrawPendingPermissions withdraws every open first-use permission
+// question of account whose permission match selects, and returns them.
+func (b *Book) WithdrawPendingPermissions(account string, match func(PermissionRequest) bool) ([]Record, error) {
+	if !b.application || match == nil {
+		return nil, errors.New("asks: application Book and match required")
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	var withdrawn []Record
+	unchanged := errors.New("asks: no matching permission question pending")
+	err := b.changeApplication(func(f *book) error {
+		kept := f.Asks[:0]
+		for _, r := range f.Asks {
+			if p, ok := PermissionForRecord(account, *r); ok && r.Pending() && match(p) {
+				withdrawn = append(withdrawn, *r)
+				continue
+			}
+			kept = append(kept, r)
+		}
+		if len(withdrawn) == 0 {
+			return unchanged
+		}
+		f.Asks = kept
+		f.Admissions = slices.DeleteFunc(f.Admissions, func(a applicationAdmission) bool {
+			return slices.ContainsFunc(withdrawn, func(r Record) bool { return r.ID == a.ID })
+		})
 		return nil
 	})
 	if errors.Is(err, unchanged) {

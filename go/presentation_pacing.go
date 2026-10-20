@@ -6,10 +6,26 @@ import (
 	identity "github.com/openabstractions/abstraction-identity"
 )
 
+// popupAppInterval is how long one requester's popup holds its next one;
+// popupMinuteBudget bounds the popups shown in one minute.
 const (
 	popupAppInterval  = 10 * time.Second
 	popupMinuteBudget = 12
 )
+
+// popupHeld reports whether r waits behind its requester's pause,
+// and keeps the first held question as the pause's notice.
+func (b *Book) popupHeld(r *Record, program string) bool {
+	rate, ok := b.popupRates[program]
+	if !ok {
+		return false
+	}
+	if !rate.noticeSent && rate.notice.ID == "" {
+		rate.notice.Program, rate.notice.ID = program, r.ID
+		b.popupRates[program] = rate
+	}
+	return true
+}
 
 // PresentationHold is an operator-only summary of a suppressed popup.
 type PresentationHold struct {

@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/openabstractions/abstraction-asks/go/catalogue"
+	"github.com/openabstractions/abstraction-facade/go-core/redact"
 )
 
 // The presenters a popup record names.
@@ -16,16 +17,9 @@ const (
 	PresenterAssistant = "assistant"
 )
 
-// secretSlot reports whether a slot name carries a secret or credential value.
-func secretSlot(name string) bool {
-	name = strings.ToLower(name)
-	for _, word := range []string{"secret", "password", "passphrase", "token", "credential", "apikey", "api_key", "privatekey", "private_key"} {
-		if strings.Contains(name, word) {
-			return true
-		}
-	}
-	return false
-}
+// secretSlot reports whether a slot name carries a secret or credential
+// value: OA's one redaction catalogue decides.
+func secretSlot(name string) bool { return redact.SecretName(name) }
 
 // chatSlot reports whether a slot carries a chat's title. Chat titles come
 // from the person's prompts, so records carry the slot name in their place.
@@ -34,7 +28,8 @@ func chatSlot(name string) bool {
 }
 
 // popupView is the heading, body, details and button labels a presenter
-// renders for r, with every secret slot value replaced by its slot name.
+// renders for r, with every secret slot value replaced by its slot name and
+// every credential shape redacted.
 func popupView(r Record) (view catalogue.QuestionView, buttons []string, secrets []string) {
 	var slots map[string]string
 	if r.Content != nil {
@@ -82,6 +77,11 @@ func popupView(r Record) (view catalogue.QuestionView, buttons []string, secrets
 		rendered.Body = strings.ReplaceAll(rendered.Body, m.value, mask)
 		rendered.Details = strings.ReplaceAll(rendered.Details, m.value, mask)
 	}
+	// A slot of any name can hold a credential's shape, such as a command
+	// line with a key in it.
+	rendered.Heading = redact.Values(rendered.Heading)
+	rendered.Body = redact.Values(rendered.Body)
+	rendered.Details = redact.Values(rendered.Details)
 	sort.Strings(secrets)
 	return rendered, buttons, secrets
 }
@@ -173,12 +173,15 @@ func (b *Book) logPopupResolved(r Record, outcome string, at time.Time) {
 }
 
 // logPending writes the record of a new question r asked with slots: its key
-// and its slots, with every secret slot value replaced by its slot name.
+// and its slots, with every secret slot value replaced by its slot name and
+// every credential shape in the others redacted.
 func logPending(r Record, slots map[string]string) {
 	masked := make(map[string]string, len(slots))
 	for name, value := range slots {
 		if secretSlot(name) || chatSlot(name) {
 			value = "[" + name + "]"
+		} else {
+			value = redact.Values(value)
 		}
 		masked[name] = value
 	}

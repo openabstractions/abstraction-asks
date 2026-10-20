@@ -99,11 +99,7 @@ func (b *Book) ClaimPresentation(session PresentationSession, exact ...string) (
 			continue
 		}
 		program := b.popupRequester(record)
-		if rate, held := b.popupRates[program]; held {
-			if !rate.noticeSent && rate.notice.ID == "" {
-				rate.notice.Program, rate.notice.ID = program, record.ID
-				b.popupRates[program] = rate
-			}
+		if b.popupHeld(record, program) {
 			continue
 		}
 		if len(b.popupTimes) >= popupMinuteBudget || b.popupClaimed(program) {

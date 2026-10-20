@@ -27,17 +27,19 @@ type Service struct {
 	Endpoint string
 	book     *Book
 	admin    string
-	l        listen.Listener
-	mu       sync.Mutex
-	closed   bool
-	live     map[listen.Conn]struct{}
-	wg       sync.WaitGroup
+	// adminSecret is the admin secret itself; it lives only in this process.
+	adminSecret string
+	l           listen.Listener
+	mu          sync.Mutex
+	closed      bool
+	live        map[listen.Conn]struct{}
+	wg          sync.WaitGroup
 }
 
 // ErrNoStateRoot refuses a start whose state folder is empty or relative:
 // the questions and admin secret are kept in an absolute folder of this
 // account and nowhere else (storage STO-L3).
-var ErrNoStateRoot = errors.New("asks: no state root: asks.json and admin.secret need an absolute folder of this account")
+var ErrNoStateRoot = errors.New("asks: no state root: asks.json needs an absolute folder of this account")
 
 func Start(endpoint, stateDir string) (*Service, error) {
 	if err := startGuard(endpoint); err != nil {
@@ -54,17 +56,18 @@ func Start(endpoint, stateDir string) (*Service, error) {
 	if err := os.MkdirAll(stateDir, 0o700); err != nil {
 		return nil, err
 	}
-	if err := os.WriteFile(filepath.Join(stateDir, "admin.secret"), []byte(admin), 0o600); err != nil {
-		return nil, err
-	}
 	l, err := listen.Listen(endpoint)
 	if err != nil {
 		return nil, err
 	}
-	s := &Service{Endpoint: endpoint, book: book, admin: hashOf(admin), l: l, live: map[listen.Conn]struct{}{}}
+	s := &Service{Endpoint: endpoint, book: book, admin: hashOf(admin), adminSecret: admin, l: l, live: map[listen.Conn]struct{}{}}
 	go s.loop()
 	return s, nil
 }
+
+// AdminSecret is the secret an administering client sends. It is kept in
+// this process only, so only the program that started the service holds it.
+func (s *Service) AdminSecret() string { return s.adminSecret }
 
 func hashOf(secret string) string {
 	h := sha256.Sum256([]byte(secret))

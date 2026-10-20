@@ -506,7 +506,15 @@ func (b *Book) askPermissionWithGuard(scope, display, requestKey string, permiss
 		companion.Resource = "host:" + provider
 		permission.Targets = append(permission.Targets, companion)
 	}
-	return b.askApplicationWithGuard(nil, scope, display, "", requestKey, FirstUseKey, nil, via, publisher, &permission, pin, guard)
+	// The asking program is the permission's own program when it is one; a
+	// box keeps the display the runtime resolved for it.
+	asker := ""
+	_, boxed := BoxDisplayOf(pin)
+	_, extension := ExtensionDisplayOf(pin)
+	if program := permission.Targets[0].Program; !boxed && !extension && validAskerProgram(program) {
+		asker, display = program, AskerDisplay(program)
+	}
+	return b.askApplicationWithGuard(nil, scope, display, asker, requestKey, FirstUseKey, nil, via, publisher, &permission, pin, guard)
 }
 
 // askApplicationFrom admits one question. pin holds the slots the runtime

@@ -417,6 +417,12 @@ func ValidCatalogueContent(key, about string, content wire.CatalogueContent, val
 		}
 		content.Slots = rest
 	}
+	if _, rest, pinned, ok := catalogue.SplitChatDisplay(content.Slots); pinned {
+		if !ok || key != catalogue.FirstUseKey {
+			return false
+		}
+		content.Slots = rest
+	}
 	if key == catalogue.FirstUseKey {
 		if content.Permission == nil || !ValidPermissionRequest(*content.Permission, validators) {
 			return false

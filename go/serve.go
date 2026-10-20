@@ -19,7 +19,7 @@ its asker.
 
   --endpoint EP   where applications connect (default: the installed
                   runtime's pipe for this service)
-  --state DIR     directory holding asks.json and admin.secret (default:
+  --state DIR     directory holding asks.json (default:
                   this account's state directory)
 
 Exit codes: 0 a clean stop, 1 startup failure, 2 usage error.
@@ -53,7 +53,7 @@ func Serve(args []string) error {
 	var usageErr error
 	fs.Usage = func() { _, usageErr = fmt.Fprint(fs.Output(), asksUsage) }
 	endpoint := fs.String("endpoint", DefaultEndpoint(), "where applications connect")
-	state := fs.String("state", DefaultStateDir(), "asks.json and admin.secret live here")
+	state := fs.String("state", DefaultStateDir(), "asks.json lives here")
 	if err := fs.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			return usageErr

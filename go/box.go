@@ -42,6 +42,11 @@ func PersonOnly(record Record) bool {
 		if _, _, pinned, _ := catalogue.SplitExtensionDisplay(record.Content.Slots); pinned {
 			return true
 		}
+		// A question about another app's chat changes what that app's
+		// tasks may do here.
+		if _, _, pinned, _ := catalogue.SplitChatDisplay(record.Content.Slots); pinned {
+			return true
+		}
 	}
 	if record.Permission != nil {
 		for _, target := range record.Permission.Targets {
